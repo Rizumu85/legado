@@ -45,6 +45,9 @@ internal object ReviewRuleParser {
         val likeCount: Int?,
         val replyCount: Int?,
         val replies: List<DetailItem>,
+        val userUrl: String? = null,
+        val liked: Boolean? = null,
+        val richText: String? = null,
     )
 
     internal fun parseSummary(
@@ -277,6 +280,9 @@ internal object ReviewRuleParser {
             likeCount = protocol?.likeCount,
             replyCount = if (isReply) null else protocol?.replyCount,
             replies = replies,
+            userUrl = protocol?.userUrl,
+            liked = protocol?.liked,
+            richText = protocol?.richText,
         )
     }
 
@@ -321,6 +327,11 @@ internal object ReviewRuleParser {
         val time: String?,
         val likeCount: Int?,
         val replyCount: Int?,
+        // Rizum: the commenter's page (opened as a 发现 list of the same source) and whether I liked it already;
+        // richText: the text with stickers as <img src alt> tags, drawn in the line (text stays the plain form).
+        val userUrl: String? = null,
+        val liked: Boolean? = null,
+        val richText: String? = null,
     )
 
     internal fun parseContentProtocol(raw: String?, baseUrl: String): ContentProtocol? {
@@ -334,8 +345,11 @@ internal object ReviewRuleParser {
         val time = content.stringValue("time")
         val likeCount = parseInt(content["likeCount"])
         val replyCount = parseInt(content["replyCount"])
+        val userUrl = content.stringValue("userUrl")
+        val liked = content["liked"] as? Boolean
+        val richText = content.stringValue("richText")
         if (text == null && replyToName == null && image == null && audio == null && time == null &&
-            likeCount == null && replyCount == null
+            likeCount == null && replyCount == null && userUrl == null && liked == null && richText == null
         ) {
             return null
         }
@@ -347,6 +361,9 @@ internal object ReviewRuleParser {
             time = time,
             likeCount = likeCount,
             replyCount = replyCount,
+            userUrl = userUrl,
+            liked = liked,
+            richText = richText,
         )
     }
 

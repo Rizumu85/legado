@@ -180,6 +180,9 @@ internal object JsSourceReview {
             likeCount = protocol?.likeCount,
             replyCount = protocol?.replyCount,
             replies = replies,
+            userUrl = protocol?.userUrl,
+            liked = protocol?.liked,
+            richText = protocol?.richText,
         )
     }
 

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rizum: the 段评 sheet in 墨水屏 mode, where there is no dim or shadow to set it off the page: the rounded sheet with
+     a hairline that follows its top corners (the sides and bottom are pushed off the edges). Upstream's
+     bg_eink_border_top is a straight line across a square sheet. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:bottom="-2dp"
+        android:left="-1dp"
+        android:right="-1dp">
+        <shape>
+            <solid android:color="@color/background" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/primaryText" />
+            <corners
+                android:topLeftRadius="22dp"
+                android:topRightRadius="22dp" />
+        </shape>
+    </item>
+</layer-list>

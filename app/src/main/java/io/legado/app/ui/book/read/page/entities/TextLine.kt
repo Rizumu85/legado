@@ -313,11 +313,13 @@ data class TextLine(
         }
 
         // 墨水屏模式下的朗读和搜索下划线
+        // Rizum: 2 dp just under the words; upstream drew 1 dp at the bottom of the line box, below the line
+        // spacing, where it read as belonging to the next line and was easy to miss in a black-and-white theme.
         if (AppConfig.isEInkMode && (isReadAloud || searchResultColumnCount > 0)) {
             val underlinePaint = PaintPool.obtain()
             underlinePaint.set(ChapterProvider.contentPaint)
-            underlinePaint.strokeWidth = 1.dpToPx().toFloat()
-            val lineY = height - 1.dpToPx()
+            underlinePaint.strokeWidth = 2.dpToPx().toFloat()
+            val lineY = (lineBase - lineTop + underlinePaint.descent() * 0.6f).coerceAtMost(height - 1.dpToPx())
             if (searchResultColumnCount > 0) {
                 canvas.drawLine(lineStart + indentWidth, lineY, lineEnd, lineY, underlinePaint)
             } else {

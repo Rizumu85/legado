@@ -52,6 +52,7 @@ import io.legado.app.help.HighlightStyles
 import io.legado.app.help.IntentData
 import io.legado.app.help.TTS
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.RizumShelfGroups
 import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.book.isAudio
 import io.legado.app.help.book.isEpub
@@ -113,6 +114,9 @@ import io.legado.app.ui.book.read.page.ReadView
 import io.legado.app.ui.book.read.page.delegate.ScrollPageDelegate
 import io.legado.app.ui.book.read.page.entities.PageDirection
 import io.legado.app.ui.book.read.page.entities.TextPage
+import io.legado.app.ui.book.read.config.RizumKeys
+import io.legado.app.ui.book.read.page.entities.column.ReviewColumn
+import io.legado.app.ui.book.read.page.reviewIdOf
 import io.legado.app.ui.book.read.page.provider.ChapterProvider
 import io.legado.app.ui.book.read.page.provider.LayoutProgressListener
 import io.legado.app.ui.book.searchContent.SearchContentActivity
@@ -1034,6 +1038,7 @@ class ReadBookActivity : BaseReadBookActivity(),
      * 按键事件
      */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (rizumKeyAction(keyCode, event)) return true
         if (menuLayoutIsVisible) {
             return super.onKeyDown(keyCode, event)
         }
@@ -1046,6 +1051,19 @@ class ReadBookActivity : BaseReadBookActivity(),
 
             isNextKey(keyCode) -> {
                 handleKeyPage(PageDirection.NEXT, longPress)
+                return true
+            }
+        }
+        // Rizum: 1–9 open the 段评 of the page's 1st–9th bubble, when the page has any.
+        if (keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 && !longPress) {
+            val reviews = pageReviews()
+            if (reviews.isNotEmpty()) {
+                val pick = reviews.getOrNull(keyCode - KeyEvent.KEYCODE_1)
+                if (pick == null) {
+                    toastOnUi(getString(R.string.rizum_page_review_count, reviews.size))
+                } else {
+                    onReviewClick(pick.first, pick.second, binding.readView.curPage.textPage.chapterIndex)
+                }
                 return true
             }
         }
@@ -1080,7 +1098,41 @@ class ReadBookActivity : BaseReadBookActivity(),
     /**
      * 松开按键事件
      */
+    /**
+     * Rizum: keys bound in 按键设置 (RizumKeys) to reader actions other than page turns. The menu key also closes the
+     * menu; the rest act while it is closed. The release of a bound key is swallowed too (see onKeyUp), so a key
+     * such as Call does not go on to its default (the dialer).
+     */
+    private fun rizumKeyAction(keyCode: Int, event: KeyEvent): Boolean {
+        val action = RizumKeys.actionOf(this, keyCode) ?: return false
+        val aloudStep = action == RizumKeys.Action.READ_ALOUD_PREV || action == RizumKeys.Action.READ_ALOUD_NEXT
+        // Skipping paragraphs only means something while reading aloud; otherwise the key does what it did.
+        if (aloudStep && !BaseReadAloudService.isRun) return false
+        if (event.repeatCount > 0) return true
+        when (action) {
+            RizumKeys.Action.MENU -> if (menuLayoutIsVisible) binding.readMenu.runMenuOut() else showMenuBar()
+            RizumKeys.Action.PREV, RizumKeys.Action.NEXT -> return false
+            RizumKeys.Action.READ_ALOUD_PREV -> ReadAloud.prevParagraph(this)
+            RizumKeys.Action.READ_ALOUD_NEXT -> ReadAloud.nextParagraph(this)
+            else -> if (!menuLayoutIsVisible) when (action) {
+                RizumKeys.Action.REVIEWS -> pageReviews().firstOrNull()?.let {
+                    onReviewClick(it.first, it.second, binding.readView.curPage.textPage.chapterIndex)
+                } ?: toastOnUi(R.string.review_empty)
+                RizumKeys.Action.READ_ALOUD -> onClickReadAloud()
+                RizumKeys.Action.READ_FROM_HERE -> ReadBook.readAloud()
+                RizumKeys.Action.BACK_TO_SPEECH -> backToSpeakingPosition()
+                else -> Unit
+            }
+        }
+        return true
+    }
+
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        val bound = RizumKeys.actionOf(this, keyCode)
+        val passes = bound == RizumKeys.Action.PREV || bound == RizumKeys.Action.NEXT ||
+            (bound == RizumKeys.Action.READ_ALOUD_PREV || bound == RizumKeys.Action.READ_ALOUD_NEXT) &&
+            !BaseReadAloudService.isRun
+        if (bound != null && !passes) return true
         when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN -> {
                 if (volumeKeyPage(PageDirection.NONE, false)) {
@@ -2088,6 +2140,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                 now - lastReviewDialogRequestAt < REVIEW_DIALOG_REQUEST_COOLDOWN_MS
             ) return
             lastReviewDialogRequestAt = now
+            attachPageReviews(dialog, paragraphNum, chapterIndex)
             dialog.showNow(fragmentManager, reviewDialogTag)
         }
         if (source.isJsSource()) {
@@ -2133,6 +2186,42 @@ class ReadBookActivity : BaseReadBookActivity(),
                 ruleHash = rule.hashCode()
             )
         )
+    }
+
+    /** Rizum: the 段评 bubbles on the page on screen, in reading order, as review id to count. */
+    private fun pageReviews(): List<Pair<Int, Int>> {
+        val reviews = LinkedHashMap<Int, Int>()
+        binding.readView.curPage.textPage.lines.forEach { line ->
+            line.columns.forEach { column ->
+                if (column is ReviewColumn && column.count > 0) reviews.putIfAbsent(reviewIdOf(line), column.count)
+            }
+        }
+        return reviews.toList()
+    }
+
+    /**
+     * Rizum: gives the 段评 window the commented paragraph's text, and the page's other bubbles so it can switch
+     * between them.
+     */
+    private fun attachPageReviews(dialog: ReviewDetailDialog, reviewId: Int, chapterIndex: Int) {
+        dialog.setQuote(reviewQuote(reviewId, chapterIndex))
+        if (binding.readView.curPage.textPage.chapterIndex != chapterIndex) return
+        val reviews = pageReviews()
+        dialog.setPageReviews(
+            reviews.map { it.first }.toIntArray(),
+            reviews.map { it.second }.toIntArray(),
+            reviews.map { ChapterProvider.getReviewKeyById(it.first, chapterIndex) }.toTypedArray(),
+            reviews.map { reviewQuote(it.first, chapterIndex) }.toTypedArray(),
+        )
+    }
+
+    /** Rizum: the text of the paragraph a 段评 bubble belongs to (the title for -1), from the laid-out chapter. */
+    private fun reviewQuote(reviewId: Int, chapterIndex: Int): String? {
+        val chapter = ReadBook.curTextChapter?.takeIf { it.chapter.index == chapterIndex } ?: return null
+        if (reviewId == -1) return chapter.title
+        return chapter.pages.asSequence().flatMap { it.lines.asSequence() }
+            .filter { !it.isTitle && reviewIdOf(it) == reviewId }
+            .joinToString("") { it.text }.trim().takeIf { it.isNotEmpty() }
     }
 
     private fun loadReviewSummaryIfNeeded() {
@@ -2915,6 +3004,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                 setMessage(getString(R.string.check_add_bookshelf, book.name))
                 okButton {
                     ReadBook.book?.removeType(BookType.notShelf)
+                    ReadBook.book?.let { RizumShelfGroups.assign(it) }
                     ReadBook.book?.save()
                     SourceCallBack.callBackBook(SourceCallBack.ADD_BOOK_SHELF, ReadBook.bookSource, ReadBook.book)
                     ReadBook.inBookshelf = true

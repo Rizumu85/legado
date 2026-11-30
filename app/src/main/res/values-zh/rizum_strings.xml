@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name_r">阅读·R</string>
+    <string name="rizum_page_review_count">这一页只有 %d 处段评</string>
+    <string name="rizum_review_quote">原文：</string>
+    <string name="rizum_review_floor">%d楼</string>
+    <string name="rizum_web_auto_start">Web 服务随应用启动</string>
+    <string name="rizum_mcp_auto_start">MCP 服务随应用启动</string>
+    <string name="rizum_review_like_missing">这个书源没有点赞规则（voteUpUrl）</string>
+    <string name="rizum_review_compose_hint">说点什么…</string>
+    <string name="rizum_review_reply_hint">回复 %s</string>
+    <string name="rizum_review_send">发送</string>
+    <string name="rizum_review_reply">回复</string>
+    <string name="rizum_review_send_title">发段评</string>
+    <string name="rizum_review_sent">已发送</string>
+    <string name="rizum_review_post_missing">这个书源不能发评论</string>
+    <string name="rizum_key_title">按键设置</string>
+    <string name="rizum_key_reviews">本页段评</string>
+    <string name="rizum_key_read_aloud">朗读 播放/暂停</string>
+    <string name="rizum_key_back_to_speech">回到朗读位置</string>
+    <string name="rizum_key_read_aloud_prev">朗读 上一段</string>
+    <string name="rizum_key_read_aloud_next">朗读 下一段</string>
+    <string name="rizum_key_listening">按下给「%s」用的键（再按一次已设的键是取消，Back 退出）</string>
+</resources>

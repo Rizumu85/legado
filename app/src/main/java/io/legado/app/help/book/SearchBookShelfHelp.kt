@@ -96,10 +96,12 @@ object SearchBookShelfHelp {
         }
 
         override fun update(book: Book) {
+            RizumShelfGroups.assign(book)
             book.update()
         }
 
         override fun insertIgnore(book: Book): Boolean {
+            RizumShelfGroups.assign(book)
             return appDb.bookDao.insertIgnore(book) != -1L
         }
     }

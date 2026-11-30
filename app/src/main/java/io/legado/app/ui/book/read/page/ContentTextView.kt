@@ -1115,11 +1115,14 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
         fun onHighlightRuleClick(ruleId: Long, x: Float, y: Float)
     }
 
-    private fun resolveReviewId(textLine: TextLine): Int {
-        if (textLine.isTitle) return -1
-        val reviewId = textLine.paragraphNum - textLine.reviewTitleOffset
-        return if (reviewId > 0) reviewId else textLine.paragraphNum
-    }
+    private fun resolveReviewId(textLine: TextLine): Int = reviewIdOf(textLine)
+}
+
+/** The review id of a line's 段评 bubble: -1 for the title, else the paragraph number without title lines. */
+internal fun reviewIdOf(textLine: TextLine): Int {
+    if (textLine.isTitle) return -1
+    val reviewId = textLine.paragraphNum - textLine.reviewTitleOffset
+    return if (reviewId > 0) reviewId else textLine.paragraphNum
 }
 
 internal fun highlightRangeIntersects(

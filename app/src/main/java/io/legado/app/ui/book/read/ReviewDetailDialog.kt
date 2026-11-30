@@ -1,21 +1,46 @@
 package io.legado.app.ui.book.read
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.ShapeDrawable
 import android.os.Bundle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import io.legado.app.lib.theme.accentColor
+import io.legado.app.help.config.AppConfig
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.style.DynamicDrawableSpan
 import android.text.style.ForegroundColorSpan
+import android.text.style.ImageSpan
+import android.graphics.Canvas
+import android.graphics.Paint
+import com.bumptech.glide.Priority
+import com.bumptech.glide.request.target.CustomTarget
+import com.bumptech.glide.request.transition.Transition
+import io.legado.app.utils.GSON
+import io.legado.app.utils.fromJsonArray
 import android.util.Size
+import android.annotation.SuppressLint
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
+import io.legado.app.lib.dialogs.alert
+import io.legado.app.utils.hideSoftInput
+import io.legado.app.utils.showSoftInput
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePaddingRelative
 import androidx.lifecycle.lifecycleScope
@@ -24,6 +49,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.LinearSmoothScroller
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.DataSource
 import com.bumptech.glide.load.engine.GlideException
@@ -48,7 +74,9 @@ import io.legado.app.model.analyzeRule.AnalyzeUrl.Companion.getMediaItem
 import io.legado.app.model.analyzeRule.ReviewRuleParser
 import io.legado.app.model.analyzeRule.ReviewRuleParser.DetailItem as ReviewDetailItem
 import io.legado.app.model.jsSource.JsSourceReview
+import io.legado.app.ui.book.explore.ExploreShowActivity
 import io.legado.app.utils.dpToPx
+import io.legado.app.utils.startActivity
 import io.legado.app.utils.gone
 import io.legado.app.utils.isAbsUrl
 import io.legado.app.utils.isDataUrl
@@ -90,6 +118,32 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
             putInt(ARG_RULE_HASH, ruleHash)
         }
     }
+
+    /**
+     * Rizum: the 段评 bubbles of the page this was opened from (review ids, counts and keys, in reading order), so
+     * ←/→ and 1–9 switch between them without closing the window.
+     */
+    fun setPageReviews(ids: IntArray, counts: IntArray, keys: Array<String?>, quotes: Array<String?>) {
+        (arguments ?: Bundle().also { arguments = it }).apply {
+            putIntArray(ARG_PAGE_IDS, ids)
+            putIntArray(ARG_PAGE_COUNTS, counts)
+            putStringArray(ARG_PAGE_KEYS, keys)
+            putStringArray(ARG_PAGE_QUOTES, quotes)
+        }
+    }
+
+    /** Rizum: the commented paragraph's text, shown above the comments. */
+    fun setQuote(text: String?) {
+        (arguments ?: Bundle().also { arguments = it }).putString(ARG_QUOTE, text)
+    }
+
+    private var pageIds = IntArray(0)
+    private var pageCounts = IntArray(0)
+    private var pageKeys = emptyArray<String?>()
+    private var pageQuotes = emptyArray<String?>()
+    private var quote = ""
+    // Bumped by each first-page load, so a paragraph left while loading does not fill the list.
+    private var loadToken = 0
 
     private val binding by viewBinding(DialogRecyclerViewBinding::bind)
     private val adapter by lazy { ReviewAdapter(requireContext()) }
@@ -189,7 +243,20 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
             attr.gravity = Gravity.BOTTOM
             attributes = attr
         }
-        applyDialogHeightRatio(lastHeightRatio)
+        // Rizum: in 墨水屏 mode BaseDialogFragment swaps the background for a straight top line once started; put the
+        // rounded sheet back after it (observers run in the order added).
+        if (AppConfig.isEInkMode) {
+            lifecycle.addObserver(LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_START) {
+                    view?.setBackgroundResource(R.drawable.rizum_review_sheet_eink)
+                }
+            })
+        }
+        // Rizum: on a narrow, short screen the window opens taller, so the quote does not take half of it.
+        applyDialogHeightRatio(
+            lastHeightRatio.takeIf { it > 0f }
+                ?: if (resources.configuration.screenWidthDp < 360) NARROW_HEIGHT_RATIO else DEFAULT_HEIGHT_RATIO
+        )
     }
 
     override fun onResume() {
@@ -210,9 +277,14 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
         bookUrl = arguments?.getString(ARG_BOOK_URL).orEmpty()
         sourceKey = arguments?.getString(ARG_SOURCE_KEY).orEmpty()
         ruleHash = arguments?.getInt(ARG_RULE_HASH) ?: 0
-        binding.root.setBackgroundResource(R.drawable.bg_dialog_round_top)
+        pageIds = arguments?.getIntArray(ARG_PAGE_IDS) ?: IntArray(0)
+        pageCounts = arguments?.getIntArray(ARG_PAGE_COUNTS) ?: IntArray(0)
+        pageKeys = arguments?.getStringArray(ARG_PAGE_KEYS) ?: emptyArray()
+        pageQuotes = arguments?.getStringArray(ARG_PAGE_QUOTES) ?: emptyArray()
+        quote = arguments?.getString(ARG_QUOTE).orEmpty()
+        binding.root.setBackgroundResource(R.drawable.rizum_review_sheet)
         binding.dragHandle.visible()
-        binding.toolBar.setBackgroundResource(R.drawable.bg_review_toolbar)
+        binding.toolBar.background = null
         binding.toolBar.updateLayoutParams<ViewGroup.LayoutParams> {
             height = 42.dpToPx()
         }
@@ -221,34 +293,16 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
         binding.toolBar.setContentInsetsRelative(6.dpToPx(), 6.dpToPx())
         binding.toolBar.title = ""
         binding.toolBar.subtitle = null
-        val oldCountView = binding.toolBar.findViewWithTag<View>("review_count_tag")
-        if (oldCountView != null) {
-            binding.toolBar.removeView(oldCountView)
-        }
-        if (totalCount > 0) {
-            val countView = TextView(requireContext()).apply {
-                tag = "review_count_tag"
-                text = getString(R.string.review_total_count, totalCount)
-                setTextColor(getCompatColor(R.color.secondaryText))
-                textSize = 14f
-                includeFontPadding = false
-                gravity = Gravity.CENTER_VERTICAL
-                maxLines = 1
-            }
-            val lp = androidx.appcompat.widget.Toolbar.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.END or Gravity.CENTER_VERTICAL
-            ).apply {
-                marginEnd = 8.dpToPx()
-            }
-            binding.toolBar.addView(countView, lp)
-        }
+        showCount()
         binding.toolBar.setNavigationIcon(R.drawable.ic_baseline_close)
         binding.toolBar.setNavigationContentDescription(R.string.close)
         binding.toolBar.navigationIcon?.setTint(getCompatColor(R.color.secondaryText))
         binding.toolBar.setNavigationOnClickListener { dismiss() }
         setupHeightDrag()
+        setupPageKeys()
+        setupSwipe()
+        setupComposer()
+        preloadStickers()
         val layoutManager = LinearLayoutManager(requireContext())
         binding.recyclerView.layoutManager = layoutManager
         binding.recyclerView.adapter = adapter
@@ -270,6 +324,347 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
             }
         })
         loadDetailPage(paragraphNum, 1, append = false)
+    }
+
+    /**
+     * Rizum: keys for a keypad phone. ↑/↓ select a comment, reply or "more replies" row (and load the next page at
+     * the end), OK loads the selected comment's replies; ←/→ step through the page's bubbles, 1–9 jump to one.
+     */
+    private fun setupPageKeys() {
+        dialog?.setOnKeyListener { _, keyCode, event ->
+            // While writing, keys belong to the text field and the input method; Back stops writing.
+            if (composer?.hasFocus() == true) {
+                if (keyCode != KeyEvent.KEYCODE_BACK) return@setOnKeyListener false
+                if (event.action == KeyEvent.ACTION_UP) stopWriting()
+                return@setOnKeyListener true
+            }
+            if (event.action != KeyEvent.ACTION_DOWN) {
+                return@setOnKeyListener keyCode in handledKeys
+            }
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> moveSelection(-1)
+                KeyEvent.KEYCODE_DPAD_DOWN -> moveSelection(1)
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> openSelectedReplies()
+                KeyEvent.KEYCODE_POUND -> selectedItem()?.takeIf { it.itemType == TYPE_NORMAL }?.let(::like)
+                KeyEvent.KEYCODE_STAR -> selectedItem()?.let(::openUser)
+                KeyEvent.KEYCODE_0 -> if (composer != null) startWriting(selectedItem()) else return@setOnKeyListener false
+                else -> {
+                    if (pageIds.size < 2) return@setOnKeyListener false
+                    val at = pageIds.indexOf(paragraphNum)
+                    val to = when (keyCode) {
+                        KeyEvent.KEYCODE_DPAD_LEFT -> at - 1
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> at + 1
+                        in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> keyCode - KeyEvent.KEYCODE_1
+                        else -> return@setOnKeyListener false
+                    }
+                    if (at >= 0 && to in pageIds.indices && to != at) showParagraph(to)
+                }
+            }
+            true
+        }
+    }
+
+    private val handledKeys = setOf(
+        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+        KeyEvent.KEYCODE_POUND, KeyEvent.KEYCODE_STAR, KeyEvent.KEYCODE_0
+    )
+
+    // The selected row, by identity, since rows move when replies load.
+    private var selectedKey: String? = null
+    private val selectionDrawable by lazy { ColorDrawable(requireContext().getCompatColor(R.color.btn_bg_press)) }
+
+    private fun ReviewUiItem.selectionKey() = "$itemType|$parentKey|$isReply|$id|$floor"
+
+    private fun moveSelection(step: Int) {
+        val items = adapter.getItems()
+        val layoutManager = binding.recyclerView.layoutManager as LinearLayoutManager
+        val old = items.indexOfFirst { it.selectionKey() == selectedKey }
+        var i = when {
+            old >= 0 -> old
+            step > 0 -> layoutManager.findFirstVisibleItemPosition() - 1
+            else -> layoutManager.findLastVisibleItemPosition() + 1
+        }
+        do {
+            i += step
+        } while (i in items.indices && items[i].itemType == TYPE_QUOTE)
+        if (i !in items.indices) {
+            if (step > 0 && hasMore && !isLoading) loadDetailPage(paragraphNum, currentPage + 1, append = true)
+            if (step < 0) binding.recyclerView.smoothScrollToPosition(0)
+            return
+        }
+        selectedKey = items[i].selectionKey()
+        if (old >= 0) adapter.notifyItemChanged(old)
+        adapter.notifyItemChanged(i)
+        layoutManager.startSmoothScroll(object : LinearSmoothScroller(requireContext()) {
+            override fun getVerticalSnapPreference() = SNAP_TO_ANY
+        }.apply { targetPosition = i })
+    }
+
+    private fun selectedItem() = adapter.getItems().firstOrNull { it.selectionKey() == selectedKey }
+
+    // Rizum: writing. A bar under the list when the source has postReviewUrl (a 段评 on this paragraph);
+    // postQuoteUrl, when present too, answers a comment or reply. Both are declared upstream but never used.
+    private var composer: EditText? = null
+    private var canReply = false
+    private var replyTo: ReviewUiItem? = null
+    private var isSending = false
+
+    private fun reviewRule() =
+        ReadBook.bookSource?.takeIf { it.getKey() == sourceKey }?.ruleReview?.takeIf { it.enabled }
+
+    private fun setupComposer() {
+        if (reviewRule()?.postReviewUrl.isNullOrBlank()) return
+        val ctx = requireContext()
+        val edit = EditText(ctx).apply {
+            hint = getString(R.string.rizum_review_compose_hint)
+            textSize = 15f
+            inputType = EditorInfo.TYPE_CLASS_TEXT
+            setHorizontallyScrolling(false)
+            maxLines = 4
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            background = GradientDrawable().apply {
+                setColor(getCompatColor(R.color.rizum_review_reply_bg))
+                cornerRadius = 18.dpToPx().toFloat()
+            }
+            setPadding(14.dpToPx(), 8.dpToPx(), 14.dpToPx(), 8.dpToPx())
+            setOnEditorActionListener { _, id, _ ->
+                (id == EditorInfo.IME_ACTION_SEND).also { if (it) confirmSend() }
+            }
+        }
+        val send = TextView(ctx).apply {
+            text = getString(R.string.rizum_review_send)
+            setTextColor(requireContext().accentColor)
+            textSize = 15f
+            setPadding(12.dpToPx(), 10.dpToPx(), 6.dpToPx(), 10.dpToPx())
+            isFocusable = true
+            setOnClickListener { confirmSend() }
+        }
+        val bar = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(10.dpToPx(), 6.dpToPx(), 8.dpToPx(), 8.dpToPx())
+            addView(edit, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(send)
+        }
+        (binding.root as LinearLayout).addView(bar)
+        composer = edit
+        canReply = !reviewRule()?.postQuoteUrl.isNullOrBlank()
+    }
+
+    /** Starts writing: a reply to [target] when the source can post replies, else a 段评 on the paragraph. */
+    private fun startWriting(target: ReviewUiItem?) {
+        val edit = composer ?: return
+        replyTo = target?.takeIf { it.itemType == TYPE_NORMAL && !reviewRule()?.postQuoteUrl.isNullOrBlank() }
+        edit.hint = replyTo?.let { getString(R.string.rizum_review_reply_hint, it.name.orEmpty()) }
+            ?: getString(R.string.rizum_review_compose_hint)
+        edit.requestFocus()
+        edit.showSoftInput()
+    }
+
+    private fun stopWriting() {
+        replyTo = null
+        composer?.hint = getString(R.string.rizum_review_compose_hint)
+        composer?.clearFocus()
+        composer?.hideSoftInput()
+    }
+
+    private fun confirmSend() {
+        val text = composer?.text?.toString()?.trim().orEmpty()
+        if (text.isEmpty() || isSending) return
+        val target = replyTo
+        val title = target?.let { getString(R.string.rizum_review_reply_hint, it.name.orEmpty()) }
+            ?: getString(R.string.rizum_review_send_title)
+        alert(title, text) {
+            okButton { send(text, target) }
+            cancelButton()
+        }
+    }
+
+    /**
+     * Sends through postReviewUrl or postQuoteUrl. The URL rule gets {{content}}, {{paraIndex}} and {{paraData}};
+     * a reply also {{reviewId}} (what is answered), {{parentId}} (its comment), {{isReply}} and {{replyToName}}.
+     * A source signals failure by throwing in its script; on success the paragraph's comments load again.
+     */
+    private fun send(text: String, target: ReviewUiItem?) {
+        isSending = true
+        val parentId = target?.let { mainItemIndexByKey[it.parentKey] }?.let { detailItems.getOrNull(it)?.id }
+        Coroutine.async(lifecycleScope, IO) {
+            val source = ReadBook.bookSource?.takeIf { it.getKey() == sourceKey } ?: return@async null
+            val rule = source.ruleReview?.takeIf { it.enabled } ?: return@async null
+            val url = (if (target == null) rule.postReviewUrl else rule.postQuoteUrl)
+                ?.takeIf { it.isNotBlank() } ?: return@async null
+            val book = ReadBook.book?.takeIf { it.bookUrl == bookUrl } ?: return@async null
+            val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, chapterIndex) ?: return@async null
+            AnalyzeUrl(
+                url,
+                extraParams = mapOf(
+                    "content" to text,
+                    "reviewId" to target?.id.orEmpty(),
+                    "parentId" to parentId.orEmpty(),
+                    "isReply" to if (target?.isReply == true) "1" else "0",
+                    "replyToName" to target?.name.orEmpty(),
+                    "paraIndex" to paragraphNum.toString(),
+                    "paraData" to paragraphData,
+                ),
+                baseUrl = chapter.url,
+                source = source,
+                ruleData = book,
+                chapter = chapter,
+                coroutineContext = coroutineContext,
+            ).getByteArrayAwait()
+            true
+        }.onSuccess(Main) { done ->
+            isSending = false
+            if (done == null) {
+                context?.toastOnUi(R.string.rizum_review_post_missing)
+                return@onSuccess
+            }
+            composer?.setText("")
+            stopWriting()
+            context?.toastOnUi(R.string.rizum_review_sent)
+            loadDetailPage(paragraphNum, 1, append = false)
+        }.onError {
+            isSending = false
+            context?.toastOnUi(it.localizedMessage ?: getString(R.string.load_over_time))
+        }
+    }
+
+    /**
+     * Rizum: like a comment or reply, or take the like back, through the review rule's voteUpUrl, which upstream
+     * declares but never calls. The URL rule gets {{reviewId}}, {{parentId}} (a reply's comment), {{isReply}} and
+     * {{undo}} ("1"/"0") besides {{paraIndex}} and {{paraData}}; a source signals failure by throwing in its script.
+     */
+    private fun like(ui: ReviewUiItem) {
+        val reviewId = ui.id?.takeIf { it.isNotBlank() } ?: return
+        val parentIndex = mainItemIndexByKey[ui.parentKey] ?: return
+        val undo = ui.liked
+        val parentId = if (ui.isReply) detailItems.getOrNull(parentIndex)?.id.orEmpty() else ""
+        Coroutine.async(lifecycleScope, IO) {
+            val source = ReadBook.bookSource?.takeIf { it.getKey() == sourceKey } ?: return@async false
+            val url = source.ruleReview?.takeIf { it.enabled }?.voteUpUrl?.takeIf { it.isNotBlank() }
+                ?: return@async null
+            val book = ReadBook.book?.takeIf { it.bookUrl == bookUrl } ?: return@async false
+            val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, chapterIndex) ?: return@async false
+            AnalyzeUrl(
+                url,
+                extraParams = mapOf(
+                    "reviewId" to reviewId,
+                    "parentId" to parentId,
+                    "isReply" to if (ui.isReply) "1" else "0",
+                    "undo" to if (undo) "1" else "0",
+                    "paraIndex" to paragraphNum.toString(),
+                    "paraData" to paragraphData,
+                ),
+                baseUrl = chapter.url,
+                source = source,
+                ruleData = book,
+                chapter = chapter,
+                coroutineContext = coroutineContext,
+            ).getByteArrayAwait() // the body is not needed; this form also takes a data: URL without a request
+            true
+        }.onSuccess(Main) { done ->
+            if (done == null) context?.toastOnUi(R.string.rizum_review_like_missing)
+            if (done != true) return@onSuccess
+            val main = detailItems.getOrNull(parentIndex) ?: return@onSuccess
+            fun ReviewDetailItem.toggled() =
+                copy(liked = !undo, likeCount = ((likeCount ?: 0) + if (undo) -1 else 1).coerceAtLeast(0))
+            detailItems[parentIndex] = if (!ui.isReply) main.toggled() else main.copy(
+                replies = main.replies.map { if (it.id == reviewId) it.toggled() else it }
+            )
+            renderUiItems()
+        }.onError {
+            context?.toastOnUi(it.localizedMessage ?: getString(R.string.load_over_time))
+        }
+    }
+
+    /** Rizum: the commenter's page from the source (userUrl in the content), opened as a 发现 list. */
+    private fun openUser(ui: ReviewUiItem) {
+        val url = ui.userUrl?.takeIf { it.isNotBlank() } ?: return
+        val source = ReadBook.bookSource?.takeIf { it.getKey() == sourceKey } ?: return
+        startActivity<ExploreShowActivity> {
+            putExtra("exploreName", ui.name.orEmpty())
+            putExtra("sourceUrl", source.bookSourceUrl)
+            putExtra("exploreUrl", url)
+        }
+    }
+
+    private fun openSelectedReplies() {
+        val items = adapter.getItems()
+        val item = items.firstOrNull { it.selectionKey() == selectedKey } ?: return
+        val more = items.firstOrNull { it.itemType == TYPE_MORE && it.parentKey == item.parentKey } ?: return
+        if (!more.isLoading) loadReplies(more.parentKey ?: return)
+    }
+
+    /** Rizum: shows the page's index-th 段评; the list slides in from the side it comes from. */
+    private fun showParagraph(index: Int) {
+        val from = pageIds.indexOf(paragraphNum)
+        selectedKey = null
+        paragraphNum = pageIds[index]
+        totalCount = pageCounts[index]
+        paragraphData = pageKeys.getOrNull(index).orEmpty()
+        quote = pageQuotes.getOrNull(index).orEmpty()
+        isLoading = false
+        showCount()
+        binding.recyclerView.scrollToPosition(0)
+        val side = if (index > from) 1 else -1
+        binding.recyclerView.translationX = side * binding.recyclerView.width * 0.25f
+        binding.recyclerView.alpha = 0f
+        binding.recyclerView.animate().translationX(0f).alpha(1f).setDuration(200).start()
+        loadDetailPage(paragraphNum, 1, append = false)
+    }
+
+    /** Rizum: a swipe across the list steps to the page's previous or next 段评, as ←/→ do. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupSwipe() {
+        val detector = GestureDetector(requireContext(), object : GestureDetector.SimpleOnGestureListener() {
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+                val start = e1 ?: return false
+                val dx = e2.x - start.x
+                if (pageIds.size < 2 || abs(dx) < 48.dpToPx() || abs(dx) < abs(e2.y - start.y) * 1.5f) return false
+                val to = pageIds.indexOf(paragraphNum) + if (dx < 0) 1 else -1
+                if (to in pageIds.indices) showParagraph(to)
+                return true
+            }
+        })
+        binding.recyclerView.addOnItemTouchListener(object :
+            androidx.recyclerview.widget.RecyclerView.SimpleOnItemTouchListener() {
+            override fun onInterceptTouchEvent(
+                rv: androidx.recyclerview.widget.RecyclerView,
+                e: MotionEvent
+            ): Boolean {
+                detector.onTouchEvent(e)
+                return false
+            }
+        })
+    }
+
+    private var dotsView: RizumPageDots? = null
+
+    /**
+     * Rizum: no total count (upstream showed 「共 N 条评论」); when the page has several 段评, dots for them, the
+     * current one a capsule (RizumPageDots).
+     */
+    private fun showCount() {
+        val at = pageIds.indexOf(paragraphNum)
+        if (at < 0 || pageIds.size < 2) {
+            dotsView?.let { binding.toolBar.removeView(it) }
+            dotsView = null
+            return
+        }
+        val dots = dotsView ?: RizumPageDots(requireContext()).also { view ->
+            view.setPadding(8.dpToPx(), 0, 8.dpToPx(), 0)
+            view.onPick = { i -> if (i != pageIds.indexOf(paragraphNum)) showParagraph(i) }
+            binding.toolBar.addView(
+                view,
+                androidx.appcompat.widget.Toolbar.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.END or Gravity.CENTER_VERTICAL
+                ).apply { marginEnd = 10.dpToPx() }
+            )
+            dotsView = view
+        }
+        dots.show(pageIds.size, at)
     }
 
     private fun setupHeightDrag() {
@@ -425,7 +820,6 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
         if (!append) {
             binding.rotateLoading.visible()
             binding.tvMsg.gone()
-            adapter.setItems(emptyList())
             currentPage = 1
             hasMore = true
             nextPageUrl = null
@@ -436,9 +830,11 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
             replyExhaustedParentKeys.clear()
             replyPageByParentKey.clear()
             hasReplyUrl = false
+            renderUiItems() // just the quote while the comments load
         }
         if (!hasMore) return
         isLoading = true
+        val token = if (append) loadToken else ++loadToken
         Coroutine.async(lifecycleScope, IO, start = CoroutineStart.LAZY) {
             val source = ReadBook.bookSource ?: return@async null
             if (source.getKey() != sourceKey) return@async null
@@ -517,6 +913,7 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
                 source = source,
             )
         }.onSuccess(Main) { result ->
+            if (token != loadToken) return@onSuccess
             if (!append) {
                 binding.rotateLoading.gone()
             }
@@ -552,6 +949,7 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
             renderUiItems()
             isLoading = false
         }.onError {
+            if (token != loadToken) return@onError
             isLoading = false
             if (!append) {
                 binding.rotateLoading.gone()
@@ -783,13 +1181,24 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
         val parentKey: String? = null,
         val moreCount: Int = 0,
         val isLoading: Boolean = false,
+        // Rizum: a reply's floor (1楼, 2楼…), a divider above a comment that follows another, thin lines between the
+        // rows of a reply block, and the block's last row.
+        val floor: Int = 0,
+        val dividerTop: Boolean = false,
+        val dividerBottom: Boolean = false,
+        val blockStart: Boolean = false,
+        val blockEnd: Boolean = false,
+        val userUrl: String? = null,
+        val liked: Boolean = false,
+        val richText: String? = null,
     )
 
     private fun flattenItems(items: List<ReviewDetailItem>): List<ReviewUiItem> {
         val list = ArrayList<ReviewUiItem>()
-        items.forEach { item ->
+        quote.takeIf { it.isNotBlank() }?.let { list.add(quoteItem(it)) }
+        items.forEachIndexed { index, item ->
             val parentKey = buildDetailItemKey(item, isReply = false)
-            list.add(item.toUiItem(isReply = false, parentKey = parentKey))
+            list.add(item.toUiItem(isReply = false, parentKey = parentKey).copy(dividerTop = index > 0))
 
             val loadedReplyCount = item.replies.size
             val totalReplyCount = max(item.replyCount ?: 0, loadedReplyCount)
@@ -800,21 +1209,38 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
                     !replyExhaustedParentKeys.contains(parentKey) &&
                     (item.replyCount ?: 0) > loadedReplyCount
 
+            val block = ArrayList<ReviewUiItem>()
             if (isExpanded) {
-                item.replies.forEach { reply ->
-                    list.add(reply.toUiItem(isReply = true, parentKey = parentKey))
+                item.replies.forEachIndexed { i, reply ->
+                    block.add(reply.toUiItem(isReply = true, parentKey = parentKey).copy(floor = i + 1))
                 }
             }
 
-            if ((!isExpanded && loadedReplyCount <= 0 && !canLoadMore) ||
-                (isExpanded && !canLoadMore)
-            ) return@forEach
-            val moreCount = if (isExpanded) {
-                totalReplyCount - loadedReplyCount
-            } else {
-                totalReplyCount
+            if (!((!isExpanded && loadedReplyCount <= 0 && !canLoadMore) ||
+                (isExpanded && !canLoadMore))
+            ) {
+                val moreCount = if (isExpanded) {
+                    totalReplyCount - loadedReplyCount
+                } else {
+                    totalReplyCount
+                }
+                block.add(moreItem(parentKey, moreCount))
             }
-            list.add(
+            block.forEachIndexed { i, row ->
+                list.add(
+                    row.copy(dividerBottom = i < block.lastIndex, blockStart = i == 0, blockEnd = i == block.lastIndex)
+                )
+            }
+        }
+        return list
+    }
+
+    private fun quoteItem(text: String) = ReviewUiItem(
+        id = null, avatar = null, name = null, replyToName = null, badges = emptyList(), content = text,
+        imageUrl = null, audioUrl = null, time = null, likeCount = null, isReply = false, itemType = TYPE_QUOTE,
+    )
+
+    private fun moreItem(parentKey: String, moreCount: Int) =
                 ReviewUiItem(
                     id = null,
                     avatar = null,
@@ -832,10 +1258,6 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
                     moreCount = moreCount,
                     isLoading = replyLoadingParentKeys.contains(parentKey),
                 )
-            )
-        }
-        return list
-    }
 
     private fun renderUiItems() {
         val uiItems = flattenItems(detailItems)
@@ -854,10 +1276,66 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
         time = time,
         likeCount = likeCount,
         isReply = isReply,
-        parentKey = parentKey
+        parentKey = parentKey,
+        userUrl = userUrl,
+        liked = liked == true,
+        richText = richText,
     )
 
+    /** Rizum: a sticker in a line of text: the image once loaded, its alt text before. */
+    private class StickerDrawable(size: Int, val alt: String, val paint: Paint) : Drawable() {
+        var image: Drawable? = null
+
+        init {
+            setBounds(0, 0, size, size)
+        }
+
+        override fun draw(canvas: Canvas) {
+            val img = image
+            if (img != null) {
+                img.bounds = bounds
+                img.draw(canvas)
+            } else if (alt.isNotEmpty()) {
+                canvas.drawText(alt, 0f, bounds.bottom - paint.descent(), paint)
+            }
+        }
+
+        override fun setAlpha(alpha: Int) = Unit
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) = Unit
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    /**
+     * Rizum: fetches the source's stickers (the review rule's stickerUrls: a JSON array or one URL per line, or a
+     * script giving one) into the image cache, once per source and run of the app.
+     */
+    private fun preloadStickers() {
+        if (!preloadedStickerSources.add(sourceKey)) return
+        Coroutine.async(lifecycleScope, IO) {
+            val source = ReadBook.bookSource?.takeIf { it.getKey() == sourceKey } ?: return@async emptyList()
+            val rule = source.ruleReview?.stickerUrls?.trim()?.takeIf { it.isNotEmpty() } ?: return@async emptyList()
+            val value = when {
+                rule.startsWith("@js:", true) -> source.evalJS(rule.substring(4)).toString()
+                rule.startsWith("<js>", true) -> source.evalJS(rule.substring(4).substringBeforeLast("</js>")).toString()
+                else -> rule
+            }
+            GSON.fromJsonArray<String>(value).getOrNull()
+                ?: value.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        }.onSuccess(Main) { urls ->
+            val ctx = context ?: return@onSuccess
+            urls.forEach {
+                ImageLoader.load(ctx.applicationContext, it).apply(sourceImageOptions).priority(Priority.LOW).preload()
+            }
+        }
+    }
+
     private companion object {
+        private val preloadedStickerSources = HashSet<String>()
+        private val imgTag = Regex("<img\\b[^>]*>", RegexOption.IGNORE_CASE)
+        private val srcAttr = Regex("\\bsrc\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+        private val altAttr = Regex("\\b(?:alt|title)\\s*=\\s*[\"']([^\"']*)[\"']", RegexOption.IGNORE_CASE)
         private const val DEFAULT_HEIGHT_RATIO = 0.68f
         private const val MIN_HEIGHT_RATIO = 0.35f
         private const val MAX_HEIGHT_RATIO = 0.92f
@@ -868,10 +1346,17 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
         const val ARG_BOOK_URL = "bookUrl"
         const val ARG_SOURCE_KEY = "sourceKey"
         const val ARG_RULE_HASH = "ruleHash"
+        const val ARG_PAGE_IDS = "rizumPageIds"
+        const val ARG_PAGE_COUNTS = "rizumPageCounts"
+        const val ARG_PAGE_KEYS = "rizumPageKeys"
         const val TYPE_NORMAL = 0
         const val TYPE_MORE = 1
+        const val TYPE_QUOTE = 2
+        const val ARG_QUOTE = "rizumQuote"
+        const val ARG_PAGE_QUOTES = "rizumPageQuotes"
         const val PAYLOAD_AUDIO_STATE = "review_audio_state"
-        private var lastHeightRatio = DEFAULT_HEIGHT_RATIO
+        private const val NARROW_HEIGHT_RATIO = 0.86f
+        private var lastHeightRatio = 0f // 0 until dragged: the default for the screen
     }
 
     private inner class ReviewAdapter(context: Context) :
@@ -893,60 +1378,69 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
                 bindAudioState(binding, item)
                 return
             }
-            val tvContentLp = binding.tvContent.layoutParams as ViewGroup.MarginLayoutParams
-            val basePadding = 8.dpToPx()
-            val mainAvatarSize = 36.dpToPx()
+            // Rizum: header row, text from the left edge, footer row; replies and the "more" row in a tinted block
+            // inset from the sides, the paragraph quote in a lighter one.
+            val res = context.resources
+            val gap = res.getDimensionPixelSize(R.dimen.rizum_review_gap)
+            val inset = res.getDimensionPixelSize(R.dimen.rizum_review_reply_inset)
+            val inBlock = item.isReply || item.itemType == TYPE_MORE
+            (binding.root.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                val side = if (inBlock || item.itemType == TYPE_QUOTE) inset else 0
+                lp.marginStart = side
+                lp.marginEnd = side
+                lp.topMargin = if (item.itemType == TYPE_QUOTE) gap else 0
+                lp.bottomMargin = if (item.blockEnd || item.itemType == TYPE_QUOTE) gap else 0
+                binding.root.layoutParams = lp
+            }
+            binding.root.background = when {
+                item.itemType == TYPE_QUOTE ->
+                    roundedTint(R.color.rizum_review_quote_bg, top = true, bottom = true)
+                inBlock -> roundedTint(R.color.rizum_review_reply_bg, item.blockStart, item.blockEnd)
+                else -> null
+            }
             binding.root.isEnabled = !item.isLoading
-            if (item.itemType == TYPE_MORE) {
-                binding.root.updatePaddingRelative(
-                    start = basePadding,
-                    top = 2.dpToPx(),
-                    end = basePadding,
-                    bottom = 2.dpToPx()
-                )
-                binding.ivAvatar.updateLayoutParams<ViewGroup.LayoutParams> {
-                    width = mainAvatarSize
-                    height = mainAvatarSize
-                }
-                binding.ivAvatar.visibility = View.INVISIBLE
-                binding.llLikeArea.gone()
-                binding.tvName.gone()
-                binding.llBadges.gone()
-                binding.tvTime.gone()
+            binding.root.foreground = if (item.selectionKey() == selectedKey) selectionDrawable else null
+            binding.vDividerTop.visibility = if (item.dividerTop) View.VISIBLE else View.GONE
+            binding.vDivider.visibility = if (item.dividerBottom) View.VISIBLE else View.GONE
+            binding.tvContent.maxLines = Int.MAX_VALUE
+            binding.tvContent.setPadding(0, 0, 0, 0)
+            val tvContentLp = binding.tvContent.layoutParams as ViewGroup.MarginLayoutParams
+
+            if (item.itemType == TYPE_MORE || item.itemType == TYPE_QUOTE) {
+                binding.llHeader.gone()
+                binding.llFooter.gone()
                 binding.ivMedia.gone()
                 binding.tvAudio.gone()
                 binding.tvContent.visible()
-                binding.tvContent.text = if (item.isLoading) {
-                    context.getString(R.string.loading)
-                } else {
-                    context.getString(R.string.review_more_replies, item.moreCount)
-                }
                 binding.tvContent.textSize = 14f
-                binding.tvContent.setTextColor(context.getCompatColor(R.color.accent))
-                binding.tvContent.setPadding(0, 0, 0, 0)
+                binding.tvContent.setPadding(0, gap, 0, gap)
                 tvContentLp.topMargin = 0
                 binding.tvContent.layoutParams = tvContentLp
-                binding.llContentCard.background = null
+                if (item.itemType == TYPE_QUOTE) {
+                    binding.tvContent.setTextColor(context.getCompatColor(R.color.secondaryText))
+                    binding.tvContent.maxLines = 2
+                    binding.tvContent.ellipsize = android.text.TextUtils.TruncateAt.END
+                    val label = getString(R.string.rizum_review_quote)
+                    binding.tvContent.text = SpannableStringBuilder(label).apply {
+                        setSpan(
+                            ForegroundColorSpan(context.accentColor),
+                            0, label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                        append(item.content.orEmpty())
+                    }
+                } else {
+                    binding.tvContent.setTextColor(context.accentColor)
+                    binding.tvContent.text = if (item.isLoading) {
+                        context.getString(R.string.loading)
+                    } else {
+                        context.getString(R.string.review_more_replies, item.moreCount)
+                    }
+                }
                 return
             }
-
-            // 子评论缩进：使用主评论头像宽度作为占位，避免写死 magic number
-            val replyIndent = mainAvatarSize
-            val startPadding = if (item.isReply) basePadding + replyIndent else basePadding
-            binding.root.updatePaddingRelative(
-                start = startPadding,
-                top = basePadding,
-                end = basePadding,
-                bottom = basePadding
-            )
-
-            binding.llContentCard.background = null
-
-            val avatarSize = if (item.isReply) 28.dpToPx() else 36.dpToPx()
-            binding.ivAvatar.updateLayoutParams<ViewGroup.LayoutParams> {
-                width = avatarSize
-                height = avatarSize
-            }
+            binding.tvContent.ellipsize = null
+            binding.llHeader.visible()
+            binding.llFooter.visible()
 
             if (item.avatar.isNullOrBlank()) {
                 binding.ivAvatar.gone()
@@ -958,16 +1452,17 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
                     .into(binding.ivAvatar)
             }
 
-            val primaryColor = context.getCompatColor(R.color.primaryText)
             val secondaryColor = context.getCompatColor(R.color.secondaryText)
             val contentColor = context.getCompatColor(R.color.reviewContentText)
             binding.llBadges.visibility = if (item.badges.isEmpty()) View.GONE else View.VISIBLE
             bindBadges(binding.llBadges, item.badges)
             binding.tvName.text = item.name.orEmpty()
             binding.tvName.visibility = if (item.name.isNullOrBlank()) View.GONE else View.VISIBLE
-            binding.tvName.setTextColor(primaryColor)
+            binding.tvFloor.text = if (item.floor > 0) getString(R.string.rizum_review_floor, item.floor) else ""
+            binding.tvFloor.visibility = if (item.floor > 0) View.VISIBLE else View.GONE
             if (item.isReply) {
-                val content = item.content.orEmpty().trim()
+                val content: CharSequence = item.richText?.let { stickerText(binding.tvContent, it.trim()) }
+                    ?: item.content.orEmpty().trim()
                 val replyToName = item.replyToName.orEmpty().trim()
                 binding.tvContent.text = when {
                     content.isEmpty() || replyToName.isEmpty() -> content
@@ -984,14 +1479,20 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
                     }
                 }
             } else {
-                binding.tvContent.text = item.content.orEmpty()
+                binding.tvContent.text = item.richText?.let { stickerText(binding.tvContent, it) }
+                    ?: item.content.orEmpty()
             }
             val hasText = binding.tvContent.text?.isNotBlank() == true
             binding.tvContent.visibility = if (hasText) View.VISIBLE else View.GONE
-            binding.tvContent.textSize = if (item.isReply) 14f else 16f
+            if (item.isReply) {
+                binding.tvContent.textSize = 14f
+            } else {
+                binding.tvContent.setTextSize(
+                    android.util.TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.rizum_review_text)
+                )
+            }
             binding.tvContent.setTextColor(contentColor)
-            binding.tvContent.setPadding(0, 0, 0, 0)
-            tvContentLp.topMargin = if (item.isReply) 0 else 4.dpToPx()
+            tvContentLp.topMargin = 4.dpToPx()
             binding.tvContent.layoutParams = tvContentLp
 
             bindReviewImage(binding, item.imageUrl)
@@ -999,24 +1500,66 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
             bindAudioState(binding, item)
 
             binding.tvTime.text = item.time.orEmpty()
-            binding.tvTime.visibility = if (item.time.isNullOrBlank()) View.GONE else View.VISIBLE
+            // Rizum: replies can be liked too; a liked item shows the filled thumb in the accent colour.
+            val likeColor = if (item.liked) context.accentColor else secondaryColor
+            binding.ivLike.setImageResource(if (item.liked) R.drawable.ic_rizum_like_filled else R.drawable.ic_rizum_like_outline)
+            binding.ivLike.imageTintList = ColorStateList.valueOf(likeColor)
+            binding.tvLikeCount.setTextColor(likeColor)
             val likeCount = item.likeCount
-            val showLikeArea = !item.isReply || (likeCount != null && likeCount > 0)
-            if (showLikeArea) {
-                binding.ivLike.visible()
-                binding.llLikeArea.visible()
-                if (likeCount != null && likeCount > 0) {
-                    binding.tvLikeCount.text = likeCount.toString()
-                    binding.tvLikeCount.visible()
-                } else {
-                    binding.tvLikeCount.gone()
-                }
+            binding.ivLike.visible()
+            binding.llLikeArea.visible()
+            if (likeCount != null && likeCount > 0) {
+                binding.tvLikeCount.text = likeCount.toString()
+                binding.tvLikeCount.visible()
             } else {
-                binding.ivLike.gone()
                 binding.tvLikeCount.gone()
-                binding.llLikeArea.gone()
             }
+            // Rizum: a reply button, as in 晋江's app, when the source can post replies.
+            binding.ivReply.visibility = if (canReply) View.VISIBLE else View.GONE
+            binding.ivReply.imageTintList = ColorStateList.valueOf(secondaryColor)
 
+        }
+
+        /**
+         * Rizum: a comment's richText, with each <img src alt> drawn in the line at about the text's height (loaded
+         * through the image cache, so preloaded stickers show at once) and its alt shown until it has loaded.
+         */
+        private fun stickerText(tv: TextView, html: String): CharSequence {
+            val text = SpannableStringBuilder()
+            val size = (tv.textSize * 1.5f).roundToInt()
+            var last = 0
+            imgTag.findAll(html).forEach { tag ->
+                text.append(html, last, tag.range.first)
+                last = tag.range.last + 1
+                val src = srcAttr.find(tag.value)?.groupValues?.get(1) ?: return@forEach
+                val alt = altAttr.find(tag.value)?.groupValues?.get(1).orEmpty()
+                val sticker = StickerDrawable(size, alt, tv.paint)
+                val start = text.length
+                text.append(alt.ifEmpty { "￼" })
+                text.setSpan(ImageSpan(sticker, DynamicDrawableSpan.ALIGN_BOTTOM), start, text.length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                // Ahead of the background preload of the whole set, which would otherwise hold these up.
+                ImageLoader.load(tv.context, src).apply(sourceImageOptions).priority(Priority.IMMEDIATE)
+                    .into(object : CustomTarget<Drawable>(size, size) {
+                        override fun onResourceReady(resource: Drawable, transition: Transition<in Drawable>?) {
+                            sticker.image = resource
+                            tv.invalidate()
+                        }
+
+                        override fun onLoadCleared(placeholder: Drawable?) = Unit
+                    })
+            }
+            text.append(html, last, html.length)
+            return text
+        }
+
+        /** A tint with rounded corners at the top and/or bottom: the quote, and each end of a reply block. */
+        private fun roundedTint(colorRes: Int, top: Boolean, bottom: Boolean) = GradientDrawable().apply {
+            setColor(context.getCompatColor(colorRes))
+            val r = 8.dpToPx().toFloat()
+            val t = if (top) r else 0f
+            val b = if (bottom) r else 0f
+            cornerRadii = floatArrayOf(t, t, t, t, b, b, b, b)
         }
 
         private fun bindReviewImage(binding: ItemReviewCommentBinding, imageUrl: String?) {
@@ -1069,6 +1612,11 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
         }
 
         override fun registerListener(holder: ItemViewHolder, binding: ItemReviewCommentBinding) {
+            // Rizum: the window draws its own selection; Android's default focus highlight would grey whichever row
+            // takes key focus when the window opens (the quote, at the top).
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                binding.root.defaultFocusHighlightEnabled = false
+            }
             binding.root.setOnClickListener {
                 val item = getItemByLayoutPosition(holder.layoutPosition) ?: return@setOnClickListener
                 if (item.itemType == TYPE_MORE) {
@@ -1076,6 +1624,17 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
                     val parentKey = item.parentKey ?: return@setOnClickListener
                     loadReplies(parentKey)
                 }
+            }
+            binding.ivReply.setOnClickListener {
+                getItemByLayoutPosition(holder.layoutPosition)?.takeIf { it.itemType == TYPE_NORMAL }
+                    ?.let { startWriting(it) }
+            }
+            binding.llLikeArea.setOnClickListener {
+                val item = getItemByLayoutPosition(holder.layoutPosition) ?: return@setOnClickListener
+                if (item.itemType == TYPE_NORMAL) like(item)
+            }
+            binding.tvName.setOnClickListener {
+                getItemByLayoutPosition(holder.layoutPosition)?.let { openUser(it) }
             }
             binding.ivMedia.setOnClickListener {
                 val item = getItemByLayoutPosition(holder.layoutPosition) ?: return@setOnClickListener

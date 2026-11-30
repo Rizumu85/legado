@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rizum build: the name it installs under, next to the official app. -->
+<resources>
+    <string name="app_name_r">Legado·R</string>
+    <string name="rizum_page_review_count">This page has %d comment bubbles</string>
+    <string name="rizum_review_quote">Text: </string>
+    <string name="rizum_review_floor">#%d</string>
+    <string name="rizum_web_auto_start">Start the web service with the app</string>
+    <string name="rizum_mcp_auto_start">Start the MCP service with the app</string>
+    <string name="rizum_review_like_missing">This book source has no like rule (voteUpUrl)</string>
+    <string name="rizum_review_compose_hint">Say something…</string>
+    <string name="rizum_review_reply_hint">Reply to %s</string>
+    <string name="rizum_review_send">Send</string>
+    <string name="rizum_review_reply">Reply</string>
+    <string name="rizum_review_send_title">Post a comment on this paragraph</string>
+    <string name="rizum_review_sent">Sent</string>
+    <string name="rizum_review_post_missing">This book source cannot post comments</string>
+    <string name="rizum_key_title">Keys</string>
+    <string name="rizum_key_reviews">Comments on this page</string>
+    <string name="rizum_key_read_aloud">Read aloud: play / pause</string>
+    <string name="rizum_key_back_to_speech">Back to the reading voice</string>
+    <string name="rizum_key_read_aloud_prev">Read aloud: previous paragraph</string>
+    <string name="rizum_key_read_aloud_next">Read aloud: next paragraph</string>
+    <string name="rizum_key_listening">Press the key for \"%s\" (pressing a set key again removes it; Back cancels)</string>
+</resources>

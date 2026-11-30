@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rizum: the 段评 window's like button, a soft rounded thumb (cuff apart from the hand, rounded tip and fingers,
+     round joins). ic_rizum_like_filled is the liked state. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M4,10.3h1.2a1.3,1.3 0,0 1,1.3 1.3v7.6a1.3,1.3 0,0 1,-1.3 1.3H4a1.3,1.3 0,0 1,-1.3 -1.3v-7.6a1.3,1.3 0,0 1,1.3 -1.3Z"
+        android:strokeWidth="1.7"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M9.2,10.4 L12,4.9C12.5,4 13.6,3.7 14.4,4.3C15.1,4.8 15.4,5.7 15.2,6.5L14.5,9.6H18.8C20.3,9.6 21.4,11 21,12.5L19.7,18.4C19.4,19.7 18.3,20.5 17,20.5H10.5C9.8,20.5 9.2,19.9 9.2,19.2Z"
+        android:strokeWidth="1.7"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

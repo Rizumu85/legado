@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="rizum_review_side">12dp</dimen>
+    <dimen name="rizum_review_gap">9dp</dimen>
+    <dimen name="rizum_review_avatar">28dp</dimen>
+    <dimen name="rizum_review_text">15sp</dimen>
+    <dimen name="rizum_review_reply_inset">12dp</dimen>
+</resources>

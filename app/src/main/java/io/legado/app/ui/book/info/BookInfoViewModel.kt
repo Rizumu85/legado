@@ -22,6 +22,7 @@ import io.legado.app.exception.NoBooksDirException
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.AppWebDav
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.RizumShelfGroups
 import io.legado.app.help.book.getExportFileName
 import io.legado.app.help.book.getRemoteUrl
 import io.legado.app.help.book.isLocal
@@ -538,6 +539,7 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
         execute {
             bookData.value?.let { book ->
                 book.removeType(BookType.notShelf)
+                RizumShelfGroups.assign(book)
                 if (book.order == 0) {
                     book.order = appDb.bookDao.minOrder - 1
                 }

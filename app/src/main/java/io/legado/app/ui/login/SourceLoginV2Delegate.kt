@@ -217,7 +217,7 @@ class SourceLoginV2Delegate(
             binding.flexbox.addView(it.root)
             row.style().apply(it.root)
             it.textView.text = row.name
-            it.textView.setPadding(16.dpToPx())
+            it.textView.loginButtonPadding()
             val action = requireNotNull(row.action)
             buttonViews[action] = it.textView
             buttonLabels[action] = row.name

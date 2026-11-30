@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rizum: tints laid over the 段评 window's own background, so they suit any theme colour. -->
+<resources>
+    <color name="rizum_review_reply_bg">#0F000000</color>
+    <color name="rizum_review_quote_bg">#07000000</color>
+</resources>

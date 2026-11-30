@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rizum: 段评 window sizes for narrow screens (under 360 dp); values-w360dp has the ones for other phones. -->
+<resources>
+    <dimen name="rizum_review_side">10dp</dimen>
+    <dimen name="rizum_review_gap">7dp</dimen>
+    <dimen name="rizum_review_avatar">22dp</dimen>
+    <dimen name="rizum_review_text">15sp</dimen>
+    <dimen name="rizum_review_reply_inset">8dp</dimen>
+</resources>

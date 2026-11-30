@@ -214,6 +214,19 @@
             android:title="@string/mcp_port_title"
             app:iconSpaceReserved="false" />
 
+        <!-- Rizum: start the services with the app (RizumAutoStart) -->
+        <io.legado.app.lib.prefs.SwitchPreference
+            android:defaultValue="false"
+            android:key="rizumWebAutoStart"
+            android:title="@string/rizum_web_auto_start"
+            app:iconSpaceReserved="false" />
+
+        <io.legado.app.lib.prefs.SwitchPreference
+            android:defaultValue="false"
+            android:key="rizumMcpAutoStart"
+            android:title="@string/rizum_mcp_auto_start"
+            app:iconSpaceReserved="false" />
+
         <io.legado.app.lib.prefs.SwitchPreference
             android:defaultValue="true"
             android:key="jsSourceApiTokenRequired"

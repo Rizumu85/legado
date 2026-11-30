@@ -39,6 +39,9 @@ data class ReviewRule(
     var replyNameRule: String? = null,
     var replyBadgeRule: String? = null,
     var replyContentRule: String? = null,
+    // Rizum: the source's sticker images (a rule giving a JSON array or one URL per line), fetched into the image
+    // cache in the background the first time its 段评 open, so stickers in richText show at once.
+    var stickerUrls: String? = null,
 ) : Parcelable {
 
     fun configuredSummaryUrl(): String? {

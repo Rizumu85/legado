@@ -530,7 +530,7 @@ class SourceLoginDialog : BaseDialogFragment(R.layout.dialog_login, true),
                             it.textView.text = "err"
                         }
                     }
-                    it.textView.setPadding(16.dpToPx())
+                    it.textView.loginButtonPadding()
                     var downTime = 0L
                     it.root.setOnClickListener { //无障碍点击
                         handleButtonClick(source, action, name, false)
@@ -607,7 +607,7 @@ class SourceLoginDialog : BaseDialogFragment(R.layout.dialog_login, true),
                             it.textView.text = char + "err"
                         }
                     }
-                    it.textView.setPadding(16.dpToPx())
+                    it.textView.loginButtonPadding()
                     var downTime = 0L
                     it.root.setOnClickListener { _ ->
                         val currentIndex = chars.indexOf(char)

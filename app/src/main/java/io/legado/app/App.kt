@@ -86,6 +86,7 @@ class App : Application() {
         WallpaperTheme.syncWithPreferences(this)
         applyDayNightInit(this)
         registerActivityLifecycleCallbacks(LifecycleHelp)
+        registerActivityLifecycleCallbacks(io.legado.app.help.RizumAutoStart)
         defaultSharedPreferences.registerOnSharedPreferenceChangeListener(AppConfig)
         initRhino()
         Coroutine.async {

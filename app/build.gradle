@@ -11,7 +11,7 @@ plugins {
     alias libs.plugins.kotlin.parcelize
     alias libs.plugins.room
     alias libs.plugins.ksp
-    alias libs.plugins.google.services
+    // Rizum: no Firebase (analytics would report to LegadoTeam's project, and its config has no entry for this app).
 }
 apply from: 'download.gradle'
 apply from: 'cronet-loader.gradle'
@@ -112,12 +112,9 @@ android {
             if (project.hasProperty("RELEASE_STORE_FILE")) {
                 signingConfig = signingConfigs.myConfig
             }
-            applicationIdSuffix '.release'
-            if (getApplicationIdSuffix() == '.releaseA') {
-                manifestPlaceholders.put("app_name", "@string/app_name_a")
-            } else {
-                manifestPlaceholders.put("app_name", "@string/app_name")
-            }
+            // Rizum: its own package and name, so it installs next to the official 阅读.
+            applicationIdSuffix '.rizum'
+            manifestPlaceholders.put("app_name", "@string/app_name_r")
 
             minifyEnabled true
             shrinkResources = true
@@ -360,10 +357,7 @@ dependencies {
         exclude group: 'org.bouncycastle'
     }
 
-    //firebase, 崩溃统计和性能统计
-    implementation platform(libs.firebase.bom)
-    implementation libs.firebase.analytics
-    implementation libs.firebase.perf
+    // Rizum: Firebase (崩溃统计和性能统计) left out, see plugins.
 
     implementation libs.glide.recyclerview
 
