@@ -1108,10 +1108,12 @@ class ReadBookActivity : BaseReadBookActivity(),
         val aloudStep = action == RizumKeys.Action.READ_ALOUD_PREV || action == RizumKeys.Action.READ_ALOUD_NEXT
         // Skipping paragraphs only means something while reading aloud; otherwise the key does what it did.
         if (aloudStep && !BaseReadAloudService.isRun) return false
+        // Page keys go on to onKeyDown's page turning, repeats included, so holding one keeps turning.
+        if (action == RizumKeys.Action.PREV || action == RizumKeys.Action.NEXT) return false
         if (event.repeatCount > 0) return true
         when (action) {
             RizumKeys.Action.MENU -> if (menuLayoutIsVisible) binding.readMenu.runMenuOut() else showMenuBar()
-            RizumKeys.Action.PREV, RizumKeys.Action.NEXT -> return false
+            RizumKeys.Action.PREV, RizumKeys.Action.NEXT -> Unit
             RizumKeys.Action.READ_ALOUD_PREV -> ReadAloud.prevParagraph(this)
             RizumKeys.Action.READ_ALOUD_NEXT -> ReadAloud.nextParagraph(this)
             else -> if (!menuLayoutIsVisible) when (action) {

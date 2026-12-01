@@ -338,6 +338,9 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
                 if (event.action == KeyEvent.ACTION_UP) stopWriting()
                 return@setOnKeyListener true
             }
+            // OK on 发送 (reached with → from the text field) is the button's.
+            val ok = keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
+            if (ok && sendButton?.isFocused == true) return@setOnKeyListener false
             if (event.action != KeyEvent.ACTION_DOWN) {
                 return@setOnKeyListener keyCode in handledKeys
             }
@@ -405,6 +408,7 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
     // Rizum: writing. A bar under the list when the source has postReviewUrl (a 段评 on this paragraph);
     // postQuoteUrl, when present too, answers a comment or reply. Both are declared upstream but never used.
     private var composer: EditText? = null
+    private var sendButton: View? = null
     private var canReply = false
     private var replyTo: ReviewUiItem? = null
     private var isSending = false
@@ -448,7 +452,8 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
         }
         (binding.root as LinearLayout).addView(bar)
         composer = edit
-        canReply = !reviewRule()?.postQuoteUrl.isNullOrBlank()
+        sendButton = send
+        canReply =!reviewRule()?.postQuoteUrl.isNullOrBlank()
     }
 
     /** Starts writing: a reply to [target] when the source can post replies, else a 段评 on the paragraph. */
@@ -488,6 +493,8 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
     private fun send(text: String, target: ReviewUiItem?) {
         isSending = true
         val parentId = target?.let { mainItemIndexByKey[it.parentKey] }?.let { detailItems.getOrNull(it)?.id }
+        val para = paragraphNum
+        val paraData = paragraphData
         Coroutine.async(lifecycleScope, IO) {
             val source = ReadBook.bookSource?.takeIf { it.getKey() == sourceKey } ?: return@async null
             val rule = source.ruleReview?.takeIf { it.enabled } ?: return@async null
@@ -503,15 +510,15 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
                     "parentId" to parentId.orEmpty(),
                     "isReply" to if (target?.isReply == true) "1" else "0",
                     "replyToName" to target?.name.orEmpty(),
-                    "paraIndex" to paragraphNum.toString(),
-                    "paraData" to paragraphData,
+                    "paraIndex" to para.toString(),
+                    "paraData" to paraData,
                 ),
                 baseUrl = chapter.url,
                 source = source,
                 ruleData = book,
                 chapter = chapter,
                 coroutineContext = coroutineContext,
-            ).getByteArrayAwait()
+            ).sendAwait()
             true
         }.onSuccess(Main) { done ->
             isSending = false
@@ -522,11 +529,31 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
             composer?.setText("")
             stopWriting()
             context?.toastOnUi(R.string.rizum_review_sent)
-            loadDetailPage(paragraphNum, 1, append = false)
+            if (paragraphNum == para) loadDetailPage(paragraphNum, 1, append = false)
         }.onError {
             isSending = false
-            context?.toastOnUi(it.localizedMessage ?: getString(R.string.load_over_time))
+            toastFailure(it)
         }
+    }
+
+    /** Thrown by [sendAwait] when the site answers with an HTTP error (an expired login: 401, 403...). */
+    private class RefusedException(val code: Int) : Exception("HTTP $code")
+
+    /**
+     * Rizum: requests a post or like URL; the body is not needed. A data: URL (a script that did the request
+     * itself and signals failure by throwing) needs no request. An HTTP error is a failure too.
+     */
+    private suspend fun AnalyzeUrl.sendAwait() {
+        if (urlNoQuery.startsWith("data:")) return
+        getResponseAwait().use { if (!it.isSuccessful) throw RefusedException(it.code) }
+    }
+
+    private fun toastFailure(e: Throwable) {
+        val ctx = context ?: return
+        ctx.toastOnUi(
+            if (e is RefusedException) ctx.getString(R.string.rizum_review_refused, e.code)
+            else e.localizedMessage ?: ctx.getString(R.string.load_over_time)
+        )
     }
 
     /**
@@ -538,7 +565,10 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
         val reviewId = ui.id?.takeIf { it.isNotBlank() } ?: return
         val parentIndex = mainItemIndexByKey[ui.parentKey] ?: return
         val undo = ui.liked
-        val parentId = if (ui.isReply) detailItems.getOrNull(parentIndex)?.id.orEmpty() else ""
+        val mainId = detailItems.getOrNull(parentIndex)?.id ?: return
+        val parentId = if (ui.isReply) mainId else ""
+        val para = paragraphNum
+        val paraData = paragraphData
         Coroutine.async(lifecycleScope, IO) {
             val source = ReadBook.bookSource?.takeIf { it.getKey() == sourceKey } ?: return@async false
             val url = source.ruleReview?.takeIf { it.enabled }?.voteUpUrl?.takeIf { it.isNotBlank() }
@@ -552,28 +582,31 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
                     "parentId" to parentId,
                     "isReply" to if (ui.isReply) "1" else "0",
                     "undo" to if (undo) "1" else "0",
-                    "paraIndex" to paragraphNum.toString(),
-                    "paraData" to paragraphData,
+                    "paraIndex" to para.toString(),
+                    "paraData" to paraData,
                 ),
                 baseUrl = chapter.url,
                 source = source,
                 ruleData = book,
                 chapter = chapter,
                 coroutineContext = coroutineContext,
-            ).getByteArrayAwait() // the body is not needed; this form also takes a data: URL without a request
+            ).sendAwait()
             true
         }.onSuccess(Main) { done ->
             if (done == null) context?.toastOnUi(R.string.rizum_review_like_missing)
             if (done != true) return@onSuccess
-            val main = detailItems.getOrNull(parentIndex) ?: return@onSuccess
+            // The list may have moved on (another paragraph, a reload) while the like was on its way.
+            if (paragraphNum != para) return@onSuccess
+            val at = detailItems.indexOfFirst { it.id == mainId }.takeIf { it >= 0 } ?: return@onSuccess
+            val main = detailItems[at]
             fun ReviewDetailItem.toggled() =
                 copy(liked = !undo, likeCount = ((likeCount ?: 0) + if (undo) -1 else 1).coerceAtLeast(0))
-            detailItems[parentIndex] = if (!ui.isReply) main.toggled() else main.copy(
+            detailItems[at] = if (!ui.isReply) main.toggled() else main.copy(
                 replies = main.replies.map { if (it.id == reviewId) it.toggled() else it }
             )
             renderUiItems()
         }.onError {
-            context?.toastOnUi(it.localizedMessage ?: getString(R.string.load_over_time))
+            toastFailure(it)
         }
     }
 
@@ -599,6 +632,8 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
     private fun showParagraph(index: Int) {
         val from = pageIds.indexOf(paragraphNum)
         selectedKey = null
+        // A reply belongs to a comment of the paragraph left behind; the draft stays, as a 段评 on the new one.
+        if (replyTo != null) stopWriting()
         paragraphNum = pageIds[index]
         totalCount = pageCounts[index]
         paragraphData = pageKeys.getOrNull(index).orEmpty()

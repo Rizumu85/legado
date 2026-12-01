@@ -15,6 +15,7 @@
     <string name="rizum_review_send_title">Post a comment on this paragraph</string>
     <string name="rizum_review_sent">Sent</string>
     <string name="rizum_review_post_missing">This book source cannot post comments</string>
+    <string name="rizum_review_refused">Not done (HTTP %d)</string>
     <string name="rizum_key_title">Keys</string>
     <string name="rizum_key_reviews">Comments on this page</string>
     <string name="rizum_key_read_aloud">Read aloud: play / pause</string>

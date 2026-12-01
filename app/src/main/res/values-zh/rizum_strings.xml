@@ -14,6 +14,7 @@
     <string name="rizum_review_send_title">发段评</string>
     <string name="rizum_review_sent">已发送</string>
     <string name="rizum_review_post_missing">这个书源不能发评论</string>
+    <string name="rizum_review_refused">没有成功（HTTP %d）</string>
     <string name="rizum_key_title">按键设置</string>
     <string name="rizum_key_reviews">本页段评</string>
     <string name="rizum_key_read_aloud">朗读 播放/暂停</string>

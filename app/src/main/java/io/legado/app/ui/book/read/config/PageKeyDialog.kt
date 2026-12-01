@@ -94,6 +94,13 @@ class PageKeyDialog(context: Context) : Dialog(context) {
     // The key just recorded, so its release does nothing more (a recorded OK would open the row again).
     private var swallowUp = KeyEvent.KEYCODE_UNKNOWN
 
+    // While listening, every key goes to onKeyDown first: OK would otherwise be taken as a click by the focused row.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (listening != null && event.action == KeyEvent.ACTION_DOWN) return onKeyDown(event.keyCode, event)
+        if (event.keyCode == swallowUp && event.action == KeyEvent.ACTION_UP) return onKeyUp(event.keyCode, event)
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val action = listening ?: return super.onKeyDown(keyCode, event)
         if (keyCode != KeyEvent.KEYCODE_BACK) RizumKeys.toggle(context, action, keyCode)
