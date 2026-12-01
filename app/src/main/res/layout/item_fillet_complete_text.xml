@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<AutoCompleteTextView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Rizum: NoAutofillAutoCompleteTextView, so password managers do not offer logins on 发现's text rows. -->
+<io.legado.app.ui.widget.text.NoAutofillAutoCompleteTextView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/text_view"
     android:layout_width="wrap_content"
@@ -8,6 +9,8 @@
     android:background="@drawable/bg_fillet_btn"
     android:ellipsize="end"
     android:gravity="start"
+    android:importantForAutofill="no"
+    android:inputType="text"
     android:maxLines="1"
     android:paddingLeft="12dp"
     android:paddingTop="4dp"
