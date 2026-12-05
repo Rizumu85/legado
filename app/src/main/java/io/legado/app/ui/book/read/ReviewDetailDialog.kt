@@ -75,6 +75,7 @@ import io.legado.app.model.analyzeRule.ReviewRuleParser
 import io.legado.app.model.analyzeRule.ReviewRuleParser.DetailItem as ReviewDetailItem
 import io.legado.app.model.jsSource.JsSourceReview
 import io.legado.app.ui.book.explore.ExploreShowActivity
+import io.legado.app.ui.book.read.config.RizumKeys
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.startActivity
 import io.legado.app.utils.gone
@@ -328,7 +329,9 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
 
     /**
      * Rizum: keys for a keypad phone. ↑/↓ select a comment, reply or "more replies" row (and load the next page at
-     * the end), OK loads the selected comment's replies; ←/→ step through the page's bubbles, 1–9 jump to one.
+     * the end), OK loads the selected comment's replies; ←/→ and the reader's page keys (按键设置) step through the
+     * page's bubbles, 1–9 jump to one. * and # are often page keys, so their own actions (the commenter's page, like)
+     * take a long press, and a short one steps on release.
      */
     private fun setupPageKeys() {
         dialog?.setOnKeyListener { _, keyCode, event ->
@@ -341,6 +344,18 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
             // OK on 发送 (reached with → from the text field) is the button's.
             val ok = keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
             if (ok && sendButton?.isFocused == true) return@setOnKeyListener false
+            if (keyCode == KeyEvent.KEYCODE_STAR || keyCode == KeyEvent.KEYCODE_POUND) {
+                when {
+                    event.action == KeyEvent.ACTION_UP -> if (!longPressed) bubbleKey(keyCode)
+                    event.repeatCount == 0 -> longPressed = false
+                    event.repeatCount == 1 -> {
+                        longPressed = true
+                        if (keyCode == KeyEvent.KEYCODE_STAR) selectedItem()?.let(::openUser)
+                        else selectedItem()?.takeIf { it.itemType == TYPE_NORMAL }?.let(::like)
+                    }
+                }
+                return@setOnKeyListener true
+            }
             if (event.action != KeyEvent.ACTION_DOWN) {
                 return@setOnKeyListener keyCode in handledKeys
             }
@@ -348,20 +363,8 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
                 KeyEvent.KEYCODE_DPAD_UP -> moveSelection(-1)
                 KeyEvent.KEYCODE_DPAD_DOWN -> moveSelection(1)
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> openSelectedReplies()
-                KeyEvent.KEYCODE_POUND -> selectedItem()?.takeIf { it.itemType == TYPE_NORMAL }?.let(::like)
-                KeyEvent.KEYCODE_STAR -> selectedItem()?.let(::openUser)
                 KeyEvent.KEYCODE_0 -> if (composer != null) startWriting(selectedItem()) else return@setOnKeyListener false
-                else -> {
-                    if (pageIds.size < 2) return@setOnKeyListener false
-                    val at = pageIds.indexOf(paragraphNum)
-                    val to = when (keyCode) {
-                        KeyEvent.KEYCODE_DPAD_LEFT -> at - 1
-                        KeyEvent.KEYCODE_DPAD_RIGHT -> at + 1
-                        in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> keyCode - KeyEvent.KEYCODE_1
-                        else -> return@setOnKeyListener false
-                    }
-                    if (at >= 0 && to in pageIds.indices && to != at) showParagraph(to)
-                }
+                else -> return@setOnKeyListener bubbleKey(keyCode)
             }
             true
         }
@@ -369,8 +372,26 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
 
     private val handledKeys = setOf(
         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
-        KeyEvent.KEYCODE_POUND, KeyEvent.KEYCODE_STAR, KeyEvent.KEYCODE_0
+        KeyEvent.KEYCODE_0
     )
+
+    // Whether the * or # being held has done its long-press action, so its release does not also step.
+    private var longPressed = false
+
+    /** ← or a page-back key shows the page's previous bubble, → or a page-forward key the next, 1–9 one of them. */
+    private fun bubbleKey(keyCode: Int): Boolean {
+        val context = context ?: return false
+        if (pageIds.size < 2) return false
+        val at = pageIds.indexOf(paragraphNum)
+        val to = when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT, in RizumKeys.keys(context, RizumKeys.Action.PREV) -> at - 1
+            KeyEvent.KEYCODE_DPAD_RIGHT, in RizumKeys.keys(context, RizumKeys.Action.NEXT) -> at + 1
+            in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> keyCode - KeyEvent.KEYCODE_1
+            else -> return false
+        }
+        if (at >= 0 && to in pageIds.indices && to != at) showParagraph(to)
+        return true
+    }
 
     // The selected row, by identity, since rows move when replies load.
     private var selectedKey: String? = null

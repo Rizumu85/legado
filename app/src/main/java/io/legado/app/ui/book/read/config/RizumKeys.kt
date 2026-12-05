@@ -5,13 +5,16 @@ import android.view.KeyEvent
 import androidx.annotation.StringRes
 import io.legado.app.R
 import io.legado.app.constant.PreferKey
+import io.legado.app.service.BaseReadAloudService
 import io.legado.app.utils.getPrefString
 import io.legado.app.utils.putPrefString
 
 /**
  * Rizum: reader actions bound to phone keys (按键设置), so a keypad phone needs no Key Mapper in the reader. Page turns
  * keep upstream's prefs (prevKeyCodes, nextKeyCodes: key codes joined by commas); the other actions use the same
- * format under their own keys. A key belongs to one action at most.
+ * format under their own keys. A key belongs to one action at most, except that the 朗读 paragraph steps, which
+ * only act while reading aloud, may share a key with an action for the rest of the time (* skips back a paragraph
+ * while reading aloud and turns back a page otherwise).
  */
 object RizumKeys {
 
@@ -24,20 +27,23 @@ object RizumKeys {
         READ_ALOUD_NEXT("rizumKeyReadAloudNext", R.string.rizum_key_read_aloud_next),
         READ_FROM_HERE("rizumKeyReadFromHere", R.string.read_aloud_from_here),
         BACK_TO_SPEECH("rizumKeyBackToSpeech", R.string.rizum_key_back_to_speech),
-        MENU("rizumKeyMenu", R.string.menu),
+        MENU("rizumKeyMenu", R.string.menu);
+
+        val whileReadingAloud get() = this == READ_ALOUD_PREV || this == READ_ALOUD_NEXT
     }
 
     fun keys(context: Context, action: Action): List<Int> =
         context.getPrefString(action.pref).orEmpty().split(",").mapNotNull { it.trim().toIntOrNull() }
 
-    /** Adds the key to the action, or takes it off if it was there; it leaves any other action. */
+    /** Adds the key to the action, or takes it off if it was there; it leaves any other action it would clash with. */
     fun toggle(context: Context, action: Action, keyCode: Int) {
         Action.entries.forEach { other ->
             val keys = keys(context, other)
             val next = when {
                 other == action && keyCode in keys -> keys - keyCode
                 other == action -> keys + keyCode
-                else -> keys - keyCode
+                other.whileReadingAloud == action.whileReadingAloud -> keys - keyCode
+                else -> keys
             }
             if (next != keys) context.putPrefString(other.pref, next.joinToString(","))
         }
@@ -49,7 +55,8 @@ object RizumKeys {
 
     fun actionOf(context: Context, keyCode: Int): Action? {
         if (keyCode == KeyEvent.KEYCODE_UNKNOWN) return null
-        return Action.entries.firstOrNull { keyCode in keys(context, it) }
+        val bound = Action.entries.filter { keyCode in keys(context, it) }
+        return bound.firstOrNull { it.whileReadingAloud == BaseReadAloudService.isRun } ?: bound.firstOrNull()
     }
 
     /** A key's name as Android gives it, without the KEYCODE_ prefix (DPAD_LEFT, CALL, 1). */
