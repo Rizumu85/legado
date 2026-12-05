@@ -328,10 +328,10 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
     }
 
     /**
-     * Rizum: keys for a keypad phone. ↑/↓ select a comment, reply or "more replies" row (and load the next page at
-     * the end), OK loads the selected comment's replies; ←/→ and the reader's page keys (按键设置) step through the
-     * page's bubbles, 1–9 jump to one. * and # are often page keys, so their own actions (the commenter's page, like)
-     * take a long press, and a short one steps on release.
+     * Rizum: keys for a keypad phone. ↑/↓, or 2/8 (easier to hit), select a comment, reply or "more replies" row
+     * (and load the next page at the end), OK loads the selected comment's replies; ←/→ and the reader's page keys
+     * (按键设置) step through the page's bubbles, the other digits jump to one. * and # are often page keys, so their
+     * own actions (the commenter's page, like) take a long press, and a short one steps on release.
      */
     private fun setupPageKeys() {
         dialog?.setOnKeyListener { _, keyCode, event ->
@@ -360,8 +360,8 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
                 return@setOnKeyListener keyCode in handledKeys
             }
             when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP -> moveSelection(-1)
-                KeyEvent.KEYCODE_DPAD_DOWN -> moveSelection(1)
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_2 -> moveSelection(-1)
+                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_8 -> moveSelection(1)
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> openSelectedReplies()
                 KeyEvent.KEYCODE_0 -> if (composer != null) startWriting(selectedItem()) else return@setOnKeyListener false
                 else -> return@setOnKeyListener bubbleKey(keyCode)
@@ -372,13 +372,13 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
 
     private val handledKeys = setOf(
         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
-        KeyEvent.KEYCODE_0
+        KeyEvent.KEYCODE_0, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_8
     )
 
     // Whether the * or # being held has done its long-press action, so its release does not also step.
     private var longPressed = false
 
-    /** ← or a page-back key shows the page's previous bubble, → or a page-forward key the next, 1–9 one of them. */
+    /** ← or a page-back key shows the page's previous bubble, → or a page-forward key the next, a digit one of them. */
     private fun bubbleKey(keyCode: Int): Boolean {
         val context = context ?: return false
         if (pageIds.size < 2) return false
