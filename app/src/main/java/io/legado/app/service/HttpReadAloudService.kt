@@ -2,6 +2,7 @@ package io.legado.app.service
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
@@ -250,8 +251,10 @@ class HttpReadAloudService : BaseReadAloudService(),
                     ensureSessionActive(sessionId)
                     if (index < nowSpeak) return@forEachIndexed
                     var text = content
+                    var startMs = 0L
                     if (paragraphStartPos > 0 && index == nowSpeak) {
-                        text = text.substring(paragraphStartPos)
+                        startMs = cachedStartMs(content)
+                        if (startMs < 0) text = text.substring(paragraphStartPos)
                     }
                     val fileName = md5SpeakFileName(text)
                     val speakText = text.replace(AppPattern.notReadAloudRegex, "")
@@ -274,7 +277,7 @@ class HttpReadAloudService : BaseReadAloudService(),
                         }
                     }
                     val file = getSpeakFileAsMd5(fileName)
-                    val mediaItem = createQueueMediaItem(Uri.fromFile(file), index, sessionId)
+                    val mediaItem = createQueueMediaItem(Uri.fromFile(file), index, sessionId, startMs.coerceAtLeast(0))
                     val pauseDuration = normalizeHttpTtsPauseDuration(httpTts.pauseDuration)
                     val pauseItem = if (shouldInsertHttpTtsPause(
                             index,
@@ -640,11 +643,40 @@ class HttpReadAloudService : BaseReadAloudService(),
         return file
     }
 
-    private fun createQueueMediaItem(uri: Uri, index: Int, sessionId: Long): MediaItem {
+    private fun createQueueMediaItem(uri: Uri, index: Int, sessionId: Long, startMs: Long = 0): MediaItem {
         return MediaItem.Builder()
             .setUri(uri)
             .setMediaId("$HTTP_TTS_MEDIA_ID_PREFIX$sessionId:$index")
+            .apply {
+                if (startMs > 0) {
+                    setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).build()
+                    )
+                }
+            }
             .build()
+    }
+
+    /**
+     * Rizum: reading that restarts inside a paragraph (a page turned to, 下一段 stopping at a page break) plays the
+     * paragraph's audio already made, from about where that point falls, instead of waiting for the rest to be
+     * spoken anew. The point is placed by its share of the characters, a little early so no word is cut. -1 when the
+     * paragraph has no audio yet.
+     */
+    private fun cachedStartMs(content: String): Long {
+        val fileName = md5SpeakFileName(content)
+        if (!hasSpeakFile(fileName)) return -1
+        val retriever = MediaMetadataRetriever()
+        val durationMs = try {
+            retriever.setDataSource(getSpeakFileAsMd5(fileName).absolutePath)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+        } catch (_: Exception) {
+            null
+        } finally {
+            retriever.release()
+        } ?: return -1
+        if (durationMs <= 0) return -1
+        return (durationMs * paragraphStartPos / content.length - 300).coerceAtLeast(1)
     }
 
     private fun createPauseMediaItem(uri: Uri, durationMs: Int, sessionId: Long): MediaItem {

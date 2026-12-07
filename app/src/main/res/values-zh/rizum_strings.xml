@@ -22,4 +22,5 @@
     <string name="rizum_key_read_aloud_prev">朗读 上一段</string>
     <string name="rizum_key_read_aloud_next">朗读 下一段</string>
     <string name="rizum_key_listening">按下给「%s」用的键（再按一次已设的键是取消，Back 退出）</string>
+    <string name="rizum_paragraph_focus">段落聚焦</string>
 </resources>

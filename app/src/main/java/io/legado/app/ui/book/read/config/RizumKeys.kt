@@ -18,6 +18,9 @@ import io.legado.app.utils.putPrefString
  */
 object RizumKeys {
 
+    /** 段落聚焦 (reader setting): marks one paragraph while not reading aloud; see ReadBookActivity. */
+    const val PARAGRAPH_FOCUS = "rizumParagraphFocus"
+
     enum class Action(val pref: String, @StringRes val title: Int) {
         PREV(PreferKey.prevKeys, R.string.prev_page_key),
         NEXT(PreferKey.nextKeys, R.string.next_page_key),

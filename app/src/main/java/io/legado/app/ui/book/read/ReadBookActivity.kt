@@ -155,6 +155,7 @@ import io.legado.app.utils.isTrue
 import io.legado.app.utils.launch
 import io.legado.app.utils.observeEvent
 import io.legado.app.utils.observeEventSticky
+import io.legado.app.utils.observeSharedPreferences
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.sendToClip
 import io.legado.app.utils.showDialogFragment
@@ -360,6 +361,10 @@ class ReadBookActivity : BaseReadBookActivity(),
     @SuppressLint("ClickableViewAccessibility")
     override fun onActivityCreated(savedInstanceState: Bundle?) {
         super.onActivityCreated(savedInstanceState)
+        observeSharedPreferences { _, key ->
+            if (key != RizumKeys.PARAGRAPH_FOCUS || BaseReadAloudService.isRun) return@observeSharedPreferences
+            if (paragraphFocusActive()) focusParagraph(0) else clearParagraphFocus()
+        }
         viewModel.pendingSourceReimport.observe(this) { showPendingSourceReimport() }
         viewModel.resourceRefreshing.observe(this) { loading ->
             if (binding.readView.pageFactory.isRefreshingResources != loading) {
@@ -1106,8 +1111,13 @@ class ReadBookActivity : BaseReadBookActivity(),
     private fun rizumKeyAction(keyCode: Int, event: KeyEvent): Boolean {
         val action = RizumKeys.actionOf(this, keyCode) ?: return false
         val aloudStep = action == RizumKeys.Action.READ_ALOUD_PREV || action == RizumKeys.Action.READ_ALOUD_NEXT
-        // Skipping paragraphs only means something while reading aloud; otherwise the key does what it did.
-        if (aloudStep && !BaseReadAloudService.isRun) return false
+        // Skipping paragraphs only means something while reading aloud; otherwise the key does what it did, except
+        // that 下一段 moves the 段落聚焦 mark when that is on.
+        if (aloudStep && !BaseReadAloudService.isRun) {
+            if (action != RizumKeys.Action.READ_ALOUD_NEXT || !paragraphFocusActive()) return false
+            if (event.repeatCount == 0) focusNextParagraph()
+            return true
+        }
         // Page keys go on to onKeyDown's page turning, repeats included, so holding one keeps turning.
         if (action == RizumKeys.Action.PREV || action == RizumKeys.Action.NEXT) return false
         if (event.repeatCount > 0) return true
@@ -1129,11 +1139,57 @@ class ReadBookActivity : BaseReadBookActivity(),
         return true
     }
 
+    /**
+     * Rizum: 段落聚焦 (reader setting). With reading aloud off, one paragraph of the page carries the band that marks
+     * the words read aloud: the page's first on each page turn, the next one on 下一段 (the last one turns the page).
+     * Reading aloud starts from it, and once reading stops the band stays where the voice left off.
+     */
+    private fun paragraphFocusActive(): Boolean =
+        getPrefBoolean(RizumKeys.PARAGRAPH_FOCUS) && !BaseReadAloudService.isRun && !isScroll
+
+    private fun focusParagraph(pageStart: Int) {
+        binding.readView.curPage.textPage.upPageAloudSpan(pageStart)
+        binding.readView.curPage.invalidateContentView()
+        binding.readView.submitRenderTask()
+    }
+
+    private fun clearParagraphFocus() {
+        binding.readView.curPage.textPage.removePageAloudSpan()
+        binding.readView.curPage.invalidateContentView()
+        binding.readView.submitRenderTask()
+    }
+
+    /** Where each line starts in the page's text, counted as upPageAloudSpan counts it. */
+    private fun TextPage.lineStarts(): IntArray {
+        var at = 0
+        return IntArray(lines.size) { i ->
+            at.also { at += lines[i].text.length + if (lines[i].isParagraphEnd) 1 else 0 }
+        }
+    }
+
+    /** The marked paragraph's start in the page's text, or -1 when none is marked. */
+    private fun focusedPageStart(): Int {
+        val page = binding.readView.curPage.textPage
+        val first = page.lines.indexOfFirst { it.isReadAloud }
+        return if (first < 0) -1 else page.lineStarts()[first]
+    }
+
+    private fun focusNextParagraph() {
+        val page = binding.readView.curPage.textPage
+        val lines = page.lines
+        val first = lines.indexOfFirst { it.isReadAloud }
+        if (first < 0) return focusParagraph(0)
+        var last = first
+        while (last < lines.lastIndex && !lines[last].isParagraphEnd) last++
+        if (last < lines.lastIndex) focusParagraph(page.lineStarts()[last + 1])
+        else handleKeyPage(PageDirection.NEXT, false)
+    }
+
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         val bound = RizumKeys.actionOf(this, keyCode)
         val passes = bound == RizumKeys.Action.PREV || bound == RizumKeys.Action.NEXT ||
-            (bound == RizumKeys.Action.READ_ALOUD_PREV || bound == RizumKeys.Action.READ_ALOUD_NEXT) &&
-            !BaseReadAloudService.isRun
+            bound == RizumKeys.Action.READ_ALOUD_PREV && !BaseReadAloudService.isRun ||
+            bound == RizumKeys.Action.READ_ALOUD_NEXT && !BaseReadAloudService.isRun && !paragraphFocusActive()
         if (bound != null && !passes) return true
         when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN -> {
@@ -1673,6 +1729,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             upBookmarkIndicator()
             upSeekBarProgress()
             restoreAloudFollowOnVisiblePage()
+            if (paragraphFocusActive()) focusParagraph(0)
         }
         executor.execute {
             startBackupJob()
@@ -2540,7 +2597,10 @@ class ReadBookActivity : BaseReadBookActivity(),
                         ReadBook.readAloud(rewindToSentenceStart = AppConfig.readAloudStartAtSentence)
                     }
                 } else {
-                    ReadBook.readAloud(rewindToSentenceStart = AppConfig.readAloudStartAtSentence)
+                    // Rizum: from the paragraph 段落聚焦 marks.
+                    val focused = if (paragraphFocusActive()) focusedPageStart() else -1
+                    if (focused >= 0) ReadBook.readAloud(startPos = focused)
+                    else ReadBook.readAloud(rewindToSentenceStart = AppConfig.readAloudStartAtSentence)
                 }
             }
 

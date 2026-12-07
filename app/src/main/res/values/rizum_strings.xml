@@ -23,4 +23,5 @@
     <string name="rizum_key_read_aloud_prev">Read aloud: previous paragraph</string>
     <string name="rizum_key_read_aloud_next">Read aloud: next paragraph</string>
     <string name="rizum_key_listening">Press the key for \"%s\" (pressing a set key again removes it; Back cancels)</string>
+    <string name="rizum_paragraph_focus">Paragraph focus</string>
 </resources>

@@ -263,6 +263,13 @@
         app:iconSpaceReserved="false"
         app:isBottomBackground="true" />
 
+    <io.legado.app.lib.prefs.SwitchPreference
+        android:defaultValue="false"
+        android:key="rizumParagraphFocus"
+        android:title="@string/rizum_paragraph_focus"
+        app:iconSpaceReserved="false"
+        app:isBottomBackground="true" />
+
     <io.legado.app.lib.prefs.Preference
         android:key="customPageKey"
         android:title="@string/rizum_key_title"
