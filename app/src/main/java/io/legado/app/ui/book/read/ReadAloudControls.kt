@@ -60,8 +60,12 @@ class ReadAloudControls(
         prefs.registerOnSharedPreferenceChangeListener(this)
         bar.addOnLayoutChangeListener(layoutListener)
         parent.addOnLayoutChangeListener(layoutListener)
-        listOf(bar, binding.ivPauseAloud, binding.llBackToSpeech, binding.llReadFromHere)
-            .forEach { it.setOnTouchListener(::onTouch) }
+        listOf(bar, binding.ivPauseAloud, binding.llBackToSpeech, binding.llReadFromHere).forEach {
+            it.setOnTouchListener(::onTouch)
+            // Rizum: not focusable, so after a tap the first arrow key turns the page or steps a paragraph instead of
+            // only leaving touch mode by focusing this bar. Its actions have keys of their own (按键设置).
+            it.isFocusable = false
+        }
         binding.ivPauseAloud.setOnLongClickListener {
             ReadAloud.stop(context)
             true
