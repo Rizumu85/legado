@@ -331,7 +331,8 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
      * Rizum: keys for a keypad phone. ↑/↓, or 2/8 (easier to hit), select a comment, reply or "more replies" row
      * (and load the next page at the end), OK loads the selected comment's replies; ←/→ and the reader's page keys
      * (按键设置) step through the page's bubbles, the other digits jump to one. * and # are often page keys, so their
-     * own actions (the commenter's page, like) take a long press, and a short one steps on release.
+     * own actions (the commenter's page, like) take a long press, and a short one steps on release. 0 closes the
+     * panel like Back; held, it starts a comment when let go.
      */
     private fun setupPageKeys() {
         dialog?.setOnKeyListener { _, keyCode, event ->
@@ -344,14 +345,21 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
             // OK on 发送 (reached with → from the text field) is the button's.
             val ok = keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
             if (ok && sendButton?.isFocused == true) return@setOnKeyListener false
-            if (keyCode == KeyEvent.KEYCODE_STAR || keyCode == KeyEvent.KEYCODE_POUND) {
+            if (keyCode == KeyEvent.KEYCODE_STAR || keyCode == KeyEvent.KEYCODE_POUND || keyCode == KeyEvent.KEYCODE_0) {
                 when {
-                    event.action == KeyEvent.ACTION_UP -> if (!longPressed) bubbleKey(keyCode)
+                    // A held 0 starts writing once let go, so its repeats do not reach the text field as digits.
+                    event.action == KeyEvent.ACTION_UP -> when {
+                        keyCode != KeyEvent.KEYCODE_0 -> if (!longPressed) bubbleKey(keyCode)
+                        !longPressed -> dismiss()
+                        composer != null -> startWriting(selectedItem())
+                    }
                     event.repeatCount == 0 -> longPressed = false
                     event.repeatCount == 1 -> {
                         longPressed = true
-                        if (keyCode == KeyEvent.KEYCODE_STAR) selectedItem()?.let(::openUser)
-                        else selectedItem()?.takeIf { it.itemType == TYPE_NORMAL }?.let(::like)
+                        when (keyCode) {
+                            KeyEvent.KEYCODE_STAR -> selectedItem()?.let(::openUser)
+                            KeyEvent.KEYCODE_POUND -> selectedItem()?.takeIf { it.itemType == TYPE_NORMAL }?.let(::like)
+                        }
                     }
                 }
                 return@setOnKeyListener true
@@ -363,7 +371,6 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
                 KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_2 -> moveSelection(-1)
                 KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_8 -> moveSelection(1)
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> openSelectedReplies()
-                KeyEvent.KEYCODE_0 -> if (composer != null) startWriting(selectedItem()) else return@setOnKeyListener false
                 else -> return@setOnKeyListener bubbleKey(keyCode)
             }
             true
@@ -372,10 +379,10 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
 
     private val handledKeys = setOf(
         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
-        KeyEvent.KEYCODE_0, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_8
+        KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_8
     )
 
-    // Whether the * or # being held has done its long-press action, so its release does not also step.
+    // Whether the *, # or 0 being held has done its long-press action, so its release does not also step.
     private var longPressed = false
 
     /** ← or a page-back key shows the page's previous bubble, → or a page-forward key the next, a digit one of them. */

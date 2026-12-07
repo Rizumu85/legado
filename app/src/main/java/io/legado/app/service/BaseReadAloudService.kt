@@ -498,6 +498,7 @@ abstract class BaseReadAloudService : BaseService(),
     }
 
     private fun nextP() {
+        if (nextPageInParagraph()) return
         if (nowSpeak < contentList.size - 1) {
             playStop()
             readAloudNumber += contentList[nowSpeak].length.plus(1) - paragraphStartPos
@@ -520,6 +521,29 @@ abstract class BaseReadAloudService : BaseService(),
         } else {
             nextChapter()
         }
+    }
+
+    /**
+     * Rizum: when the paragraph being read goes on past the page it is on, the next step is the top of that next
+     * page, not the next paragraph, which would skip the paragraph's rest there. (按页朗读 splits such paragraphs
+     * already.)
+     */
+    private fun nextPageInParagraph(): Boolean {
+        val chapter = textChapter ?: return false
+        if (readAloudByPage || pageIndex + 1 >= chapter.pageSize) return false
+        val paragraphStart = readAloudNumber - paragraphStartPos
+        val nextPageStart = chapter.getReadLength(pageIndex + 1)
+        if (nextPageStart <= readAloudNumber || nextPageStart >= paragraphStart + contentList[nowSpeak].length) {
+            return false
+        }
+        playStop()
+        readAloudNumber = nextPageStart
+        paragraphStartPos = nextPageStart - paragraphStart
+        pageIndex++
+        ReadBook.moveToNextPage(syncReadAloudFollow = true)
+        upTtsProgress(readAloudNumber)
+        play()
+        return true
     }
 
     private fun setTimer(minute: Int) {

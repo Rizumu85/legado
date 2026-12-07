@@ -298,6 +298,9 @@ data class TextLine(
         if (fillColumnCount > 0) {
             drawHighlightFills(canvas)
         }
+        if (isReadAloud && !AppConfig.isEInkMode) {
+            drawReadAloudBand(canvas)
+        }
         if (styledColumnCount > 0) {
             drawHighlightRuns(canvas, underlineBeforeText = true)
         }
@@ -333,14 +336,27 @@ data class TextLine(
         activeUnderlineMode()?.let { drawUnderline(canvas, it) }
     }
 
+    /**
+     * Rizum: the words being read aloud sit on a faint band of the text colour, like a highlighter, and keep their
+     * own colour; upstream recoloured them in the theme's accent, which read as alarming in red.
+     */
+    private fun drawReadAloudBand(canvas: Canvas) {
+        val spoken = columns.filterIsInstance<TextBaseColumn>().filter { it.isReadAloud && !it.isParagraphIndent }
+        if (spoken.isEmpty()) return
+        val paint = PaintPool.obtain()
+        paint.color = textColor
+        paint.alpha = 0x1F
+        paint.style = Paint.Style.FILL
+        paint.isAntiAlias = true
+        val radius = 3.dpToPx().toFloat()
+        canvas.drawRoundRect(spoken.first().start, 0f, spoken.last().end, height, radius, radius, paint)
+        PaintPool.recycle(paint)
+    }
+
     @SuppressLint("NewApi")
     private fun fastDrawTextLine(view: ContentTextView, canvas: Canvas) {
         val basePaint = textPaint
-        val drawColor = if (isReadAloud) {
-            ReadBookConfig.textAccentColor
-        } else {
-            textColor
-        }
+        val drawColor = textColor
         if (basePaint.color != drawColor) {
             basePaint.color = drawColor
         }

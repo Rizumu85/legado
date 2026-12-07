@@ -72,13 +72,14 @@ data class TextColumn(
         val textPaint = textLine.textPaint
         val style = highlightStyle
         val styleTextColor = style?.textColor ?: 0
-        val baseTextColor = if (isReadAloud || isSearchResult) {
+        // Rizum: words read aloud keep their colour; TextLine draws a band under them instead.
+        val baseTextColor = if (isSearchResult) {
             ReadBookConfig.textAccentColor
         } else {
             textLine.textColor
         }
         val textColor = when {
-            isReadAloud || isSearchResult -> ReadBookConfig.textAccentColor
+            isSearchResult -> ReadBookConfig.textAccentColor
             styleTextColor != 0 -> styleTextColor
             else -> textLine.textColor
         }

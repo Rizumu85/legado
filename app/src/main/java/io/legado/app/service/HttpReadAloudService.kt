@@ -703,19 +703,23 @@ class HttpReadAloudService : BaseReadAloudService(),
             if (exoPlayer.duration <= 0) {
                 return@launch
             }
-            val speakTextLength = contentList[nowSpeak].length
+            // Rizum: the audio covers the paragraph from paragraphStartPos (where reading restarted, such as the top
+            // of a page turned to), and readAloudNumber is that point, so time it by that part alone.
+            val speakTextLength = contentList[nowSpeak].length - paragraphStartPos
             if (speakTextLength <= 0) {
                 return@launch
             }
             val sleep = exoPlayer.duration / speakTextLength
             val start = speakTextLength * exoPlayer.currentPosition / exoPlayer.duration
-            for (i in start..contentList[nowSpeak].length) {
+            for (i in start..speakTextLength) {
+                // Rizum: turn as speech reaches the next page's first character and mark from there; upstream waited
+                // one character past it, so the paragraph's mark on the new page skipped that character.
                 if (pageIndex + 1 < textChapter.pageSize
-                    && readAloudNumber + i > textChapter.getReadLength(pageIndex + 1)
+                    && readAloudNumber + i >= textChapter.getReadLength(pageIndex + 1)
                 ) {
                     pageIndex++
                     ReadBook.moveToNextPage(syncReadAloudFollow = true)
-                    upTtsProgress(readAloudNumber + i.toInt())
+                    upTtsProgress(textChapter.getReadLength(pageIndex))
                 }
                 delay(sleep)
             }

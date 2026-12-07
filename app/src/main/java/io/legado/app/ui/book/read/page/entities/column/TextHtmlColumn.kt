@@ -90,7 +90,8 @@ data class TextHtmlColumn(
         val style = highlightStyle
         val styleTextColor = style?.textColor ?: 0
         val textColor = when {
-            isReadAloud || isSearchResult || linkUrl != null -> {
+            // Rizum: not when read aloud; TextLine draws a band under those words instead.
+            isSearchResult || linkUrl != null -> {
                 ReadBookConfig.textAccentColor
             }
 
