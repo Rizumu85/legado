@@ -20,8 +20,23 @@
     <string name="rizum_key_reviews">Comments on this page</string>
     <string name="rizum_key_read_aloud">Read aloud: play / pause</string>
     <string name="rizum_key_back_to_speech">Back to the reading voice</string>
-    <string name="rizum_key_read_aloud_prev">Read aloud: previous paragraph</string>
-    <string name="rizum_key_read_aloud_next">Read aloud: next paragraph</string>
+    <string name="rizum_key_read_aloud_prev">Previous paragraph</string>
+    <string name="rizum_key_read_aloud_next">Next paragraph</string>
     <string name="rizum_key_listening">Press the key for \"%s\" (pressing a set key again removes it; Back cancels)</string>
     <string name="rizum_paragraph_focus">Paragraph focus</string>
+    <string name="rizum_band_color">Band color</string>
+    <string-array name="rizum_band_color_title">
+        <item>Warm yellow</item>
+        <item>Light blue</item>
+        <item>Mint</item>
+        <item>Light pink</item>
+        <item>Gray</item>
+    </string-array>
+    <string-array name="rizum_band_color_value" translatable="false">
+        <item>yellow</item>
+        <item>blue</item>
+        <item>green</item>
+        <item>pink</item>
+        <item>gray</item>
+    </string-array>
 </resources>

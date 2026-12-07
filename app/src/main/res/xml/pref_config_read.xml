@@ -270,6 +270,15 @@
         app:iconSpaceReserved="false"
         app:isBottomBackground="true" />
 
+    <io.legado.app.lib.prefs.NameListPreference
+        android:defaultValue="yellow"
+        android:entries="@array/rizum_band_color_title"
+        android:entryValues="@array/rizum_band_color_value"
+        android:key="rizumBandColor"
+        android:title="@string/rizum_band_color"
+        app:iconSpaceReserved="false"
+        app:isBottomBackground="true" />
+
     <io.legado.app.lib.prefs.Preference
         android:key="customPageKey"
         android:title="@string/rizum_key_title"

@@ -362,6 +362,11 @@ class ReadBookActivity : BaseReadBookActivity(),
     override fun onActivityCreated(savedInstanceState: Bundle?) {
         super.onActivityCreated(savedInstanceState)
         observeSharedPreferences { _, key ->
+            if (key == RizumKeys.BAND_COLOR) {
+                binding.readView.invalidateTextPage()
+                binding.readView.curPage.invalidateContentView()
+                binding.readView.submitRenderTask()
+            }
             if (key != RizumKeys.PARAGRAPH_FOCUS || BaseReadAloudService.isRun) return@observeSharedPreferences
             if (paragraphFocusActive()) focusParagraph(0) else clearParagraphFocus()
         }
@@ -1109,13 +1114,20 @@ class ReadBookActivity : BaseReadBookActivity(),
      * such as Call does not go on to its default (the dialer).
      */
     private fun rizumKeyAction(keyCode: Int, event: KeyEvent): Boolean {
-        val action = RizumKeys.actionOf(this, keyCode) ?: return false
-        val aloudStep = action == RizumKeys.Action.READ_ALOUD_PREV || action == RizumKeys.Action.READ_ALOUD_NEXT
-        // Skipping paragraphs only means something while reading aloud; otherwise the key does what it did, except
-        // that 下一段 moves the 段落聚焦 mark when that is on.
-        if (aloudStep && !BaseReadAloudService.isRun) {
-            if (action != RizumKeys.Action.READ_ALOUD_NEXT || !paragraphFocusActive()) return false
-            if (event.repeatCount == 0) focusNextParagraph()
+        val stepping = paragraphStepping()
+        val action = RizumKeys.actionOf(this, keyCode, stepping) ?: return false
+        // Paragraph steps act while reading aloud or with 段落聚焦 on; otherwise the key does what it did.
+        if (action == RizumKeys.Action.READ_ALOUD_PREV || action == RizumKeys.Action.READ_ALOUD_NEXT) {
+            if (!stepping) return false
+            when {
+                action == RizumKeys.Action.READ_ALOUD_PREV -> if (event.repeatCount == 0) stepParagraph(back = true)
+                // 下一段 steps on release (onKeyUp); held, it steps back instead.
+                event.repeatCount == 0 -> nextKeyHeld = false
+                event.repeatCount == 1 -> {
+                    nextKeyHeld = true
+                    stepParagraph(back = true)
+                }
+            }
             return true
         }
         // Page keys go on to onKeyDown's page turning, repeats included, so holding one keeps turning.
@@ -1123,9 +1135,6 @@ class ReadBookActivity : BaseReadBookActivity(),
         if (event.repeatCount > 0) return true
         when (action) {
             RizumKeys.Action.MENU -> if (menuLayoutIsVisible) binding.readMenu.runMenuOut() else showMenuBar()
-            RizumKeys.Action.PREV, RizumKeys.Action.NEXT -> Unit
-            RizumKeys.Action.READ_ALOUD_PREV -> ReadAloud.prevParagraph(this)
-            RizumKeys.Action.READ_ALOUD_NEXT -> ReadAloud.nextParagraph(this)
             else -> if (!menuLayoutIsVisible) when (action) {
                 RizumKeys.Action.REVIEWS -> pageReviews().firstOrNull()?.let {
                     onReviewClick(it.first, it.second, binding.readView.curPage.textPage.chapterIndex)
@@ -1141,11 +1150,25 @@ class ReadBookActivity : BaseReadBookActivity(),
 
     /**
      * Rizum: 段落聚焦 (reader setting). With reading aloud off, one paragraph of the page carries the band that marks
-     * the words read aloud: the page's first on each page turn, the next one on 下一段 (the last one turns the page).
+     * the words read aloud: the page's first on each page turn, the next one on 下一段 (the last one turns the page), the one before on 上一段.
      * Reading aloud starts from it, and once reading stops the band stays where the voice left off.
      */
     private fun paragraphFocusActive(): Boolean =
         getPrefBoolean(RizumKeys.PARAGRAPH_FOCUS) && !BaseReadAloudService.isRun && !isScroll
+
+    private fun paragraphStepping() = BaseReadAloudService.isRun || paragraphFocusActive()
+
+    /** The 下一段 key's press: null when none is down, true once held long enough to step back instead. */
+    private var nextKeyHeld: Boolean? = null
+
+    /** Set when 上一段 turned back a page, so the page lands on its last paragraph rather than its first. */
+    private var focusLastOnPageChange = false
+
+    private fun stepParagraph(back: Boolean) = when {
+        BaseReadAloudService.isRun -> if (back) ReadAloud.prevParagraph(this) else ReadAloud.nextParagraph(this)
+        back -> focusPrevParagraph()
+        else -> focusNextParagraph()
+    }
 
     private fun focusParagraph(pageStart: Int) {
         binding.readView.curPage.textPage.upPageAloudSpan(pageStart)
@@ -1185,11 +1208,33 @@ class ReadBookActivity : BaseReadBookActivity(),
         else handleKeyPage(PageDirection.NEXT, false)
     }
 
+    private fun focusPrevParagraph() {
+        val page = binding.readView.curPage.textPage
+        val first = page.lines.indexOfFirst { it.isReadAloud }
+        if (first < 0) return focusParagraph(0)
+        if (first > 0) return focusParagraph(page.lineStarts()[page.paragraphStartLine(first - 1)])
+        if (!binding.readView.pageFactory.hasPrev()) return
+        focusLastOnPageChange = true
+        handleKeyPage(PageDirection.PREV, false)
+    }
+
+    /** The first line of the paragraph that line [index] belongs to, as far as this page shows it. */
+    private fun TextPage.paragraphStartLine(index: Int): Int {
+        var start = index
+        while (start > 0 && !lines[start - 1].isParagraphEnd) start--
+        return start
+    }
+
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        val bound = RizumKeys.actionOf(this, keyCode)
+        val stepping = paragraphStepping()
+        val bound = RizumKeys.actionOf(this, keyCode, stepping)
+        if (bound == RizumKeys.Action.READ_ALOUD_NEXT && stepping) {
+            if (nextKeyHeld == false) stepParagraph(back = false)
+            nextKeyHeld = null
+            return true
+        }
         val passes = bound == RizumKeys.Action.PREV || bound == RizumKeys.Action.NEXT ||
-            bound == RizumKeys.Action.READ_ALOUD_PREV && !BaseReadAloudService.isRun ||
-            bound == RizumKeys.Action.READ_ALOUD_NEXT && !BaseReadAloudService.isRun && !paragraphFocusActive()
+            bound?.whileReadingAloud == true && !stepping
         if (bound != null && !passes) return true
         when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN -> {
@@ -1729,7 +1774,15 @@ class ReadBookActivity : BaseReadBookActivity(),
             upBookmarkIndicator()
             upSeekBarProgress()
             restoreAloudFollowOnVisiblePage()
-            if (paragraphFocusActive()) focusParagraph(0)
+            if (paragraphFocusActive()) {
+                val page = binding.readView.curPage.textPage
+                focusParagraph(
+                    if (focusLastOnPageChange && page.lines.isNotEmpty()) {
+                        page.lineStarts()[page.paragraphStartLine(page.lines.lastIndex)]
+                    } else 0
+                )
+            }
+            focusLastOnPageChange = false
         }
         executor.execute {
             startBackupJob()

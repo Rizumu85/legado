@@ -472,6 +472,7 @@ abstract class BaseReadAloudService : BaseService(),
     }
 
     private fun prevP() {
+        if (backToParagraphStart()) return
         if (nowSpeak > 0) {
             playStop()
             do {
@@ -541,6 +542,25 @@ abstract class BaseReadAloudService : BaseService(),
         paragraphStartPos = nextPageStart - paragraphStart
         pageIndex++
         ReadBook.moveToNextPage(syncReadAloudFollow = true)
+        upTtsProgress(readAloudNumber)
+        play()
+        return true
+    }
+
+    /**
+     * Rizum: when the paragraph being read was started partway (a page turn inside it, or 从此处朗读), the step back
+     * is its start, which may be on an earlier page, rather than the paragraph before.
+     */
+    private fun backToParagraphStart(): Boolean {
+        val chapter = textChapter ?: return false
+        if (readAloudByPage || paragraphStartPos <= 0) return false
+        playStop()
+        readAloudNumber -= paragraphStartPos
+        paragraphStartPos = 0
+        while (pageIndex > 0 && readAloudNumber < chapter.getReadLength(pageIndex)) {
+            pageIndex--
+            ReadBook.moveToPrevPage(syncReadAloudFollow = true)
+        }
         upTtsProgress(readAloudNumber)
         play()
         return true

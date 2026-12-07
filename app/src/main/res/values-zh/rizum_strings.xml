@@ -19,8 +19,16 @@
     <string name="rizum_key_reviews">本页段评</string>
     <string name="rizum_key_read_aloud">朗读 播放/暂停</string>
     <string name="rizum_key_back_to_speech">回到朗读位置</string>
-    <string name="rizum_key_read_aloud_prev">朗读 上一段</string>
-    <string name="rizum_key_read_aloud_next">朗读 下一段</string>
+    <string name="rizum_key_read_aloud_prev">上一段</string>
+    <string name="rizum_key_read_aloud_next">下一段</string>
     <string name="rizum_key_listening">按下给「%s」用的键（再按一次已设的键是取消，Back 退出）</string>
     <string name="rizum_paragraph_focus">段落聚焦</string>
+    <string name="rizum_band_color">底纹颜色</string>
+    <string-array name="rizum_band_color_title">
+        <item>暖黄</item>
+        <item>浅蓝</item>
+        <item>薄荷绿</item>
+        <item>浅粉</item>
+        <item>灰</item>
+    </string-array>
 </resources>

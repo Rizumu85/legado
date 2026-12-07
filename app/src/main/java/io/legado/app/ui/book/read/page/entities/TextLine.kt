@@ -23,6 +23,7 @@ import io.legado.app.help.config.UNDERLINE_MODE_OFF
 import io.legado.app.help.config.UNDERLINE_MODE_SOLID
 import io.legado.app.help.config.UNDERLINE_MODE_WAVY
 import io.legado.app.model.ReadBook
+import io.legado.app.ui.book.read.config.RizumKeys
 import io.legado.app.ui.book.read.page.ContentTextView
 import io.legado.app.ui.book.read.page.HighlightDraw
 import io.legado.app.ui.book.read.page.entities.TextPage.Companion.emptyTextPage
@@ -344,8 +345,7 @@ data class TextLine(
         val spoken = columns.filterIsInstance<TextBaseColumn>().filter { it.isReadAloud && !it.isParagraphIndent }
         if (spoken.isEmpty()) return
         val paint = PaintPool.obtain()
-        paint.color = textColor
-        paint.alpha = 0x1F
+        paint.color = RizumKeys.bandColor(textColor)
         paint.style = Paint.Style.FILL
         paint.isAntiAlias = true
         val radius = 3.dpToPx().toFloat()
