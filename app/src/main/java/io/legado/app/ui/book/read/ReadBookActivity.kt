@@ -1052,6 +1052,9 @@ class ReadBookActivity : BaseReadBookActivity(),
         if (menuLayoutIsVisible) {
             return super.onKeyDown(keyCode, event)
         }
+        if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
+            event.repeatCount == 0 && openMarkedReview()
+        ) return true
         val longPress = event.repeatCount > 0
         when {
             isPrevKey(keyCode) -> {
@@ -2301,6 +2304,20 @@ class ReadBookActivity : BaseReadBookActivity(),
     }
 
     /** Rizum: the 段评 bubbles on the page on screen, in reading order, as review id to count. */
+    /** Rizum: OK opens the 段评 of the paragraph under the band (段落聚焦, or the one read aloud), when it has one. */
+    private fun openMarkedReview(): Boolean {
+        val page = binding.readView.curPage.textPage
+        page.lines.forEach { line ->
+            if (!line.isReadAloud) return@forEach
+            val bubble = line.columns.firstOrNull { it is ReviewColumn && it.count > 0 } as ReviewColumn?
+            if (bubble != null) {
+                onReviewClick(reviewIdOf(line), bubble.count, page.chapterIndex)
+                return true
+            }
+        }
+        return false
+    }
+
     private fun pageReviews(): List<Pair<Int, Int>> {
         val reviews = LinkedHashMap<Int, Int>()
         binding.readView.curPage.textPage.lines.forEach { line ->
