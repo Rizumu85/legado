@@ -41,6 +41,7 @@ object RizumKeys {
         PREV(PreferKey.prevKeys, R.string.prev_page_key),
         NEXT(PreferKey.nextKeys, R.string.next_page_key),
         REVIEWS("rizumKeyReviews", R.string.rizum_key_reviews),
+        MARKED_REVIEW("rizumKeyMarkedReview", R.string.rizum_key_marked_review),
         READ_ALOUD("rizumKeyReadAloud", R.string.rizum_key_read_aloud),
         READ_ALOUD_PREV("rizumKeyReadAloudPrev", R.string.rizum_key_read_aloud_prev),
         READ_ALOUD_NEXT("rizumKeyReadAloudNext", R.string.rizum_key_read_aloud_next),

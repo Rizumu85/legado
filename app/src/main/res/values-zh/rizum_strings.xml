@@ -17,6 +17,7 @@
     <string name="rizum_review_refused">没有成功（HTTP %d）</string>
     <string name="rizum_key_title">按键设置</string>
     <string name="rizum_key_reviews">本页段评</string>
+    <string name="rizum_key_marked_review">本段段评</string>
     <string name="rizum_key_read_aloud">朗读 播放/暂停</string>
     <string name="rizum_key_back_to_speech">回到朗读位置</string>
     <string name="rizum_key_read_aloud_prev">上一段</string>

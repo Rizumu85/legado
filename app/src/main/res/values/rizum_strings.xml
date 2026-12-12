@@ -18,6 +18,7 @@
     <string name="rizum_review_refused">Not done (HTTP %d)</string>
     <string name="rizum_key_title">Keys</string>
     <string name="rizum_key_reviews">Comments on this page</string>
+    <string name="rizum_key_marked_review">Comments on this paragraph</string>
     <string name="rizum_key_read_aloud">Read aloud: play / pause</string>
     <string name="rizum_key_back_to_speech">Back to the reading voice</string>
     <string name="rizum_key_read_aloud_prev">Previous paragraph</string>

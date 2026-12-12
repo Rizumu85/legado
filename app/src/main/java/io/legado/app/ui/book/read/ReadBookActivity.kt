@@ -1067,7 +1067,8 @@ class ReadBookActivity : BaseReadBookActivity(),
                 return true
             }
         }
-        // Rizum: 1–9 open the 段评 of the page's 1st–9th bubble, when the page has any.
+        // Rizum: 1–9 open the 段评 of the page's 1st–9th bubble, when the page has any (a digit bound in 按键设置
+        // does its action instead).
         if (keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 && !longPress) {
             val reviews = pageReviews()
             if (reviews.isNotEmpty()) {
@@ -1142,6 +1143,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                 RizumKeys.Action.REVIEWS -> pageReviews().firstOrNull()?.let {
                     onReviewClick(it.first, it.second, binding.readView.curPage.textPage.chapterIndex)
                 } ?: toastOnUi(R.string.review_empty)
+                RizumKeys.Action.MARKED_REVIEW -> if (!openMarkedReview()) toastOnUi(R.string.review_empty)
                 RizumKeys.Action.READ_ALOUD -> onClickReadAloud()
                 RizumKeys.Action.READ_FROM_HERE -> ReadBook.readAloud()
                 RizumKeys.Action.BACK_TO_SPEECH -> backToSpeakingPosition()
@@ -2304,7 +2306,10 @@ class ReadBookActivity : BaseReadBookActivity(),
     }
 
     /** Rizum: the 段评 bubbles on the page on screen, in reading order, as review id to count. */
-    /** Rizum: OK opens the 段评 of the paragraph under the band (段落聚焦, or the one read aloud), when it has one. */
+    /**
+     * Rizum: opens the 段评 of the paragraph under the band (段落聚焦, or the one read aloud), when it has one; for OK
+     * and 本段段评.
+     */
     private fun openMarkedReview(): Boolean {
         val page = binding.readView.curPage.textPage
         page.lines.forEach { line ->
