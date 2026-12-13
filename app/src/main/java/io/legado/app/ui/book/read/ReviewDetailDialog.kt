@@ -328,61 +328,70 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
     }
 
     /**
-     * Rizum: keys for a keypad phone. ↑/↓, or 2/8 (easier to hit), select a comment, reply or "more replies" row
-     * (and load the next page at the end), OK loads the selected comment's replies; ←/→ and the reader's page keys
-     * (按键设置) step through the page's bubbles, the other digits jump to one. * and # are often page keys, so their
-     * own actions (the commenter's page, like) take a long press, and a short one steps on release. 0 closes the
-     * panel like Back; held, it starts a comment when let go.
+     * Rizum: keys for a keypad phone, matching the reader's. ↑/↓ select a comment, reply or "more replies" row (and
+     * load the next page at the end), and so do 0 (held: up, as 0 steps paragraphs in the reader) and 5 (up); OK
+     * loads the selected comment's replies. 8, which opens this panel from the reader, closes it; held, it starts a
+     * comment when let go. ←/→ and the reader's page keys (按键设置) step through the page's bubbles, the other
+     * digits jump to one. * and # are often page keys, so their own actions (the commenter's page, like) take a long
+     * press, and a short one steps on release.
      */
     private fun setupPageKeys() {
-        dialog?.setOnKeyListener { _, keyCode, event ->
-            // While writing, keys belong to the text field and the input method; Back stops writing.
-            if (composer?.hasFocus() == true) {
-                if (keyCode != KeyEvent.KEYCODE_BACK) return@setOnKeyListener false
-                if (event.action == KeyEvent.ACTION_UP) stopWriting()
-                return@setOnKeyListener true
-            }
-            // OK on 发送 (reached with → from the text field) is the button's.
-            val ok = keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
-            if (ok && sendButton?.isFocused == true) return@setOnKeyListener false
-            if (keyCode == KeyEvent.KEYCODE_STAR || keyCode == KeyEvent.KEYCODE_POUND || keyCode == KeyEvent.KEYCODE_0) {
-                when {
-                    // A held 0 starts writing once let go, so its repeats do not reach the text field as digits.
-                    event.action == KeyEvent.ACTION_UP -> when {
-                        keyCode != KeyEvent.KEYCODE_0 -> if (!longPressed) bubbleKey(keyCode)
-                        !longPressed -> dismiss()
-                        composer != null -> startWriting(selectedItem())
+        dialog?.setOnKeyListener { _, keyCode, event -> onPanelKey(keyCode, event) }
+    }
+
+    private fun onPanelKey(keyCode: Int, event: KeyEvent): Boolean {
+        // While writing, keys belong to the text field and the input method; Back stops writing.
+        if (composer?.hasFocus() == true) {
+            if (keyCode != KeyEvent.KEYCODE_BACK) return false
+            if (event.action == KeyEvent.ACTION_UP) stopWriting()
+            return true
+        }
+        // OK on 发送 (reached with → from the text field) is the button's.
+        val ok = keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
+        if (ok && sendButton?.isFocused == true) return false
+        if (keyCode in tapOrHoldKeys) {
+            when {
+                // A held 8 starts writing once let go, so its repeats do not reach the text field as digits.
+                event.action == KeyEvent.ACTION_UP -> when (keyCode) {
+                    KeyEvent.KEYCODE_0 -> if (!longPressed) moveSelection(1)
+                    KeyEvent.KEYCODE_8 -> if (!longPressed) dismiss() else if (composer != null) {
+                        startWriting(selectedItem())
                     }
-                    event.repeatCount == 0 -> longPressed = false
-                    event.repeatCount == 1 -> {
-                        longPressed = true
-                        when (keyCode) {
-                            KeyEvent.KEYCODE_STAR -> selectedItem()?.let(::openUser)
-                            KeyEvent.KEYCODE_POUND -> selectedItem()?.takeIf { it.itemType == TYPE_NORMAL }?.let(::like)
-                        }
+                    else -> if (!longPressed) bubbleKey(keyCode)
+                }
+                event.repeatCount == 0 -> longPressed = false
+                event.repeatCount == 1 -> {
+                    longPressed = true
+                    when (keyCode) {
+                        KeyEvent.KEYCODE_0 -> moveSelection(-1)
+                        KeyEvent.KEYCODE_STAR -> selectedItem()?.let(::openUser)
+                        KeyEvent.KEYCODE_POUND -> selectedItem()?.takeIf { it.itemType == TYPE_NORMAL }?.let(::like)
                     }
                 }
-                return@setOnKeyListener true
             }
-            if (event.action != KeyEvent.ACTION_DOWN) {
-                return@setOnKeyListener keyCode in handledKeys
-            }
-            when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_2 -> moveSelection(-1)
-                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_8 -> moveSelection(1)
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> openSelectedReplies()
-                else -> return@setOnKeyListener bubbleKey(keyCode)
-            }
-            true
+            return true
         }
+        if (event.action != KeyEvent.ACTION_DOWN) {
+            return keyCode in handledKeys
+        }
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_5 -> moveSelection(-1)
+            KeyEvent.KEYCODE_DPAD_DOWN -> moveSelection(1)
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> openSelectedReplies()
+            else -> return bubbleKey(keyCode)
+        }
+        return true
     }
 
     private val handledKeys = setOf(
         KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
-        KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_8
+        KeyEvent.KEYCODE_5
     )
 
-    // Whether the *, # or 0 being held has done its long-press action, so its release does not also step.
+    // Keys whose tap and hold do different things, so they act on release or once held.
+    private val tapOrHoldKeys = setOf(KeyEvent.KEYCODE_STAR, KeyEvent.KEYCODE_POUND, KeyEvent.KEYCODE_0, KeyEvent.KEYCODE_8)
+
+    // Whether the key being held has done its long-press action, so its release does not do its tap action too.
     private var longPressed = false
 
     /** ← or a page-back key shows the page's previous bubble, → or a page-forward key the next, a digit one of them. */
@@ -437,6 +446,7 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
     // postQuoteUrl, when present too, answers a comment or reply. Both are declared upstream but never used.
     private var composer: EditText? = null
     private var sendButton: View? = null
+    private var keyCatcher: View? = null
     private var canReply = false
     private var replyTo: ReviewUiItem? = null
     private var isSending = false
@@ -447,7 +457,15 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
     private fun setupComposer() {
         if (reviewRule()?.postReviewUrl.isNullOrBlank()) return
         val ctx = requireContext()
-        val edit = EditText(ctx).apply {
+        // Back reaches the field before the input method, so one press stops writing: otherwise the first one only
+        // hides the keyboard, and the field keeps the keys (8, 0) the panel should get.
+        val edit = object : EditText(ctx) {
+            override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+                if (keyCode != KeyEvent.KEYCODE_BACK) return super.onKeyPreIme(keyCode, event)
+                if (event.action == KeyEvent.ACTION_UP) stopWriting()
+                return true
+            }
+        }.apply {
             hint = getString(R.string.rizum_review_compose_hint)
             textSize = 15f
             inputType = EditorInfo.TYPE_CLASS_TEXT
@@ -477,6 +495,12 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
             setPadding(10.dpToPx(), 6.dpToPx(), 8.dpToPx(), 8.dpToPx())
             addView(edit, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(send)
+            // Takes the focus once writing stops. The input method, once used here, keeps taking digits and arrows
+            // from whatever is focused, even hidden; this view gets them first.
+            keyCatcher = object : View(ctx) {
+                override fun onKeyPreIme(keyCode: Int, event: KeyEvent) = onPanelKey(keyCode, event)
+            }.apply { isFocusable = true }
+            addView(keyCatcher, LinearLayout.LayoutParams(1, 1))
         }
         (binding.root as LinearLayout).addView(bar)
         composer = edit
@@ -497,8 +521,8 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
     private fun stopWriting() {
         replyTo = null
         composer?.hint = getString(R.string.rizum_review_compose_hint)
-        composer?.clearFocus()
         composer?.hideSoftInput()
+        if (keyCatcher?.requestFocus() != true) composer?.clearFocus()
     }
 
     private fun confirmSend() {
