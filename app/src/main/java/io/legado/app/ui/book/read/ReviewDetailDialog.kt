@@ -350,6 +350,10 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
         val ok = keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
         if (ok && sendButton?.isFocused == true) return false
         if (keyCode in tapOrHoldKeys) {
+            // The 8 that opened this panel from the reader goes down there and comes up here: not a press of ours.
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) pressedKey = keyCode
+            if (pressedKey != keyCode) return true
+            if (event.action == KeyEvent.ACTION_UP) pressedKey = 0
             when {
                 // A held 8 starts writing once let go, so its repeats do not reach the text field as digits.
                 event.action == KeyEvent.ACTION_UP -> when (keyCode) {
@@ -393,6 +397,9 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
 
     // Whether the key being held has done its long-press action, so its release does not do its tap action too.
     private var longPressed = false
+
+    // The tap-or-hold key this panel saw go down, so a release or repeat of one pressed before it opened is ignored.
+    private var pressedKey = 0
 
     /** ← or a page-back key shows the page's previous bubble, → or a page-forward key the next, a digit one of them. */
     private fun bubbleKey(keyCode: Int): Boolean {
