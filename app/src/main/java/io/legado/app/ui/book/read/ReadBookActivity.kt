@@ -1788,6 +1788,8 @@ class ReadBookActivity : BaseReadBookActivity(),
                 )
             }
             focusLastOnPageChange = false
+            // Rizum: asks again after a failed 段评 count request. A no-op once the counts are in or on the way.
+            loadReviewSummaryIfNeeded()
         }
         executor.execute {
             startBackupJob()
@@ -2416,8 +2418,14 @@ class ReadBookActivity : BaseReadBookActivity(),
                 chapter = chapter,
                 coroutineContext = coroutineContext
             )
-            val body = analyzeUrl.getStrResponseAwait(useWebView = false).body
-                ?: return@async null
+            val response = analyzeUrl.getStrResponseAwait(useWebView = false)
+            // Rizum: a failed request is not "no 段评". 晋江's CDN answers 522 with an empty body while its server
+            // is down; parsed, that cached an empty summary for the chapter. As an error, the next page turn asks again
+            // (pageChanged).
+            if (!response.isSuccessful()) {
+                throw NoStackTraceException("HTTP ${response.code()} ${response.message()}")
+            }
+            val body = response.body ?: return@async null
             ReviewRuleParser.parseSummary(
                 body,
                 rule,
@@ -2600,7 +2608,8 @@ class ReadBookActivity : BaseReadBookActivity(),
                     chapter = chapter,
                     coroutineContext = coroutineContext
                 )
-                val body = analyzeUrl.getStrResponseAwait(useWebView = false).body
+                val body = analyzeUrl.getStrResponseAwait(useWebView = false)
+                    .takeIf { it.isSuccessful() }?.body
                     ?: return@async null
                 ReviewRuleParser.parseSummary(
                     body,
