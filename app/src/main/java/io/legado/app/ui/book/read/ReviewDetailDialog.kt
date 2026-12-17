@@ -174,6 +174,9 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
     private var currentAudioUrl: String? = null
     private var isAudioPreparing = false
     private var dragStartRawY = 0f
+    // Rizum: this window's height, 0 until set: a drag lasts until it closes, so a stray swipe on the handle does
+    // not leave every later window short.
+    private var lastHeightRatio = 0f
     private var dragStartHeightPx = 0
     private var isDraggingHeight = false
     private var hasDraggedHeight = false
@@ -983,7 +986,11 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
                 chapter = chapter,
                 coroutineContext = coroutineContext
             )
-            val body = analyzeUrl.getStrResponseAwait(useWebView = false).body ?: ""
+            val response = analyzeUrl.getStrResponseAwait(useWebView = false)
+            // Rizum: a failed request said 文章内容为空 (晋江's CDN answers 522 with an empty body while its server is
+            // down). Say it failed, so closing and opening again is the obvious next step.
+            if (!response.isSuccessful()) error("段评没有加载出来（HTTP ${response.code()}），关掉再打开试试")
+            val body = response.body ?: ""
             val result = ReviewRuleParser.parseDetailPage(
                 body = body,
                 rule = rule,
@@ -1450,7 +1457,6 @@ class ReviewDetailDialog() : BaseDialogFragment(R.layout.dialog_recycler_view) {
         const val ARG_PAGE_QUOTES = "rizumPageQuotes"
         const val PAYLOAD_AUDIO_STATE = "review_audio_state"
         private const val NARROW_HEIGHT_RATIO = 0.86f
-        private var lastHeightRatio = 0f // 0 until dragged: the default for the screen
     }
 
     private inner class ReviewAdapter(context: Context) :
