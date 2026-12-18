@@ -336,6 +336,11 @@ object ChapterProvider {
         chapterIndex: Int? = ReadBook.durChapterIndex,
     ) {
         synchronized(reviewColumnLock) {
+            // Rizum: clearing is asked on every page turn now (ReadBookActivity.pageChanged). Already clear, there is
+            // nothing to strip, so skip the walk over every line of three chapters.
+            if (countProvider == null && keyProvider == null &&
+                reviewCountProvider == null && reviewKeyProvider == null
+            ) return
             reviewCountProvider = countProvider
             reviewKeyProvider = keyProvider
             reviewProviderChapterIndex = chapterIndex.takeIf { countProvider != null }
